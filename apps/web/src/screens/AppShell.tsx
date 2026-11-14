@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { useCatalog, useSignal } from '../app/hooks';
 import { useT } from '../app/i18n';
@@ -6,18 +6,36 @@ import { online } from '../app/services';
 import { useSession } from '../app/session';
 import { EmptyState, SkeletonRows } from '../components/common';
 import { Icon } from '../components/Icon';
+import { MiniPlayer } from '../components/MiniPlayer';
 import { PlayerBar } from '../components/PlayerBar';
 import { Sidebar } from '../components/Sidebar';
+import { TabBar } from '../components/TabBar';
 
-/** The app shell: sidebar, page, and the persistent player bar (§8.2). */
+/** Window scroll per page on phones; kept across the full player, which is outside the shell. */
+const scrollPositions = new Map<string, number>();
+
+/**
+ * The app shell (§8.2): sidebar, page and player bar on wide screens; on phones
+ * the page, the mini player and the bottom tab bar (designs/TabBar, MiniPlayer).
+ */
 export default function AppShell() {
   const t = useT();
   const isOnline = useSignal(online);
   const s = useCatalog();
   const { catalogError, retryCatalog } = useSession();
-  // The page scrolls inside the shell, so a new page starts at the top.
+  // Wide screens scroll the page inside the shell, so a new page starts at the top.
+  // Phones scroll the window: each page keeps its own position, so coming back to a
+  // tab finds it where it was, and any other page starts at the top.
   const { pathname } = useLocation();
   const main = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: scrollPositions.get(pathname) ?? 0 });
+    // Recorded while scrolling: at the moment of leaving, the browser may already
+    // have clamped the offset to the next page's height.
+    const onScroll = () => scrollPositions.set(pathname, window.scrollY);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [pathname]);
   useEffect(() => {
     main.current?.scrollTo({ top: 0 });
   }, [pathname]);
@@ -58,7 +76,13 @@ export default function AppShell() {
         </main>
       </div>
       <div className="shell-player">
-        <PlayerBar />
+        <div className="only-wide">
+          <PlayerBar />
+        </div>
+        <div className="only-narrow">
+          <MiniPlayer />
+          <TabBar />
+        </div>
       </div>
     </div>
   );

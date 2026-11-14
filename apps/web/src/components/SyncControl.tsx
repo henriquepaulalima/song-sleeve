@@ -28,7 +28,8 @@ export function SyncSwitch({ checked, busy, disabled, label, onToggle, id }: { c
  * details button that opens the dialog. Songs, Artists and Library use the
  * library scope; playlist and group pages their own.
  */
-export function SyncControl({ spec }: { spec: ScopeSpec }) {
+/** compact: the cloud, the switch and ⓘ, without the "Auto sync" text (the switch keeps it as its name). */
+export function SyncControl({ spec, compact }: { spec: ScopeSpec; compact?: boolean }) {
   const t = useT();
   const dialogs = useDialogs();
   const s = useCatalog();
@@ -36,10 +37,10 @@ export function SyncControl({ spec }: { spec: ScopeSpec }) {
   const { enabled, busy, cloud, toggle } = useSyncToggle(spec, { onDetails: openDetails });
   const pending = enabled ? scopeStats(s, spec).inQueue : 0;
   return (
-    <div className={'sync-ctl' + (cloud ? '' : ' unavailable')} data-tip={cloud ? undefined : t('sync.unavailableTip')}>
+    <div className={'sync-ctl' + (cloud ? '' : ' unavailable') + (compact ? ' compact' : '')} data-tip={cloud ? undefined : t('sync.unavailableTip')}>
       <span className="sync-lbl" aria-hidden="true">
         <Icon name={cloud ? (enabled ? 'cloudCheck' : 'cloudUp') : 'lock'} size={18} />
-        {t('sync.auto')}
+        {!compact && t('sync.auto')}
       </span>
       <SyncSwitch checked={enabled && cloud} busy={busy} disabled={!cloud} label={t('sync.auto')} onToggle={() => void toggle()} />
       <button type="button" className="sync-det" aria-label={pending ? `${t('sync.details')} · ${t('scope.inQueueN', { n: pending })}` : t('sync.details')} data-tip={t('sync.details')} data-tip-align="end" onClick={openDetails}>
@@ -53,3 +54,4 @@ export function SyncControl({ spec }: { spec: ScopeSpec }) {
     </div>
   );
 }
+

@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { groupPlaylists, libraryOrder, playlistTracks, type Group, type Playlist, type Track } from '@song-sleeve/core';
+import { foldText, groupPlaylists, librarySongs, playlistTracks, type Group, type Playlist, type Track } from '@song-sleeve/core';
 import { useActions } from '../app/actions';
 import { useDialogs } from '../app/dialogs';
 import { useCatalog, useCatalogSelect, useCurrentTrackId, useIsPlaying } from '../app/hooks';
 import { useT } from '../app/i18n';
 import { player } from '../app/services';
-import { EmptyState } from '../components/common';
+import { EmptyState, SearchField } from '../components/common';
 import { Menu, MenuItem } from '../components/Menu';
 import { Icon, type IconName } from '../components/Icon';
 import { Equalizer, GroupArt, PlaylistArt } from '../components/Sleeves';
@@ -17,8 +17,9 @@ import { SyncControl } from '../components/SyncControl';
 type Kind = 'songs' | 'playlists' | 'groups';
 
 /**
- * designs/WebLibrary: card grid filtered by the saved type preference (R-ORG-7).
- * "See all" from Home opens it with one type selected for this visit only.
+ * designs/WebLibrary (designs/Library on phones): card grid filtered by the saved
+ * type preference (R-ORG-7). "See all" from Home opens it with one type selected
+ * for this visit only. Phones also filter by name here.
  */
 export default function Library() {
   const t = useT();
@@ -32,8 +33,9 @@ export default function Library() {
   const shown: Record<Kind, boolean> = only ? { songs: only === 'songs', playlists: only === 'playlists', groups: only === 'groups' } : { songs: prefs.songs, playlists: prefs.playlists, groups: prefs.groups };
 
   const counts = { songs: s.tracks.size, playlists: s.playlists.size, groups: s.groups.size };
-  const order = useCatalogSelect((st) => libraryOrder(st));
+  const order = useCatalogSelect((st) => librarySongs(st));
   const nowPlaying = useCurrentTrackId();
+  const [query, setQuery] = useState('');
 
   const toggle = (k: Kind) => {
     if (only) {
@@ -68,8 +70,9 @@ export default function Library() {
         out.push({ id: tr.id, kind: 'songs', name: tr.name, meta: artist ?? t('common.noArtist'), count: 0, onOpen: play, item: { kind: 'song', track: tr as Track, onPlay: play } });
       }
     }
-    return out;
-  }, [s, shown.groups, shown.playlists, shown.songs, order, t, navigate]);
+    const q = foldText(query);
+    return q ? out.filter((c) => foldText(c.name).includes(q)) : out;
+  }, [s, shown.groups, shown.playlists, shown.songs, order, t, navigate, query]);
 
   const chip = (k: Kind, label: string) => {
     const on = shown[k];
@@ -84,7 +87,7 @@ export default function Library() {
       >
         {on && <Icon name="check" size={16} strokeWidth={2.6} />}
         {label}
-        <span className="mono" style={{ fontSize: 12, fontWeight: 500, opacity: 0.8 }}>
+        <span className="mono chip-count" style={{ fontSize: 12, fontWeight: 500, opacity: 0.8 }}>
           {counts[k]}
         </span>
       </button>
@@ -96,22 +99,31 @@ export default function Library() {
   return (
     <>
       <PageHeader
+        className="lib-head songs-head"
         title={t('library.title')}
         sub={[t('count.songs', { n: counts.songs }), t('count.playlists', { n: counts.playlists }), t('count.groups', { n: counts.groups })].join(' · ')}
         actions={
           <>
-            <SyncControl spec={{ scope: 'library' }} />
-            <AddSongsButton />
+            <span className="wide-contents">
+              <SyncControl spec={{ scope: 'library' }} />
+              <AddSongsButton />
+            </span>
+            <CreateButton round />
           </>
         }
       />
+      <div className="only-narrow lib-search">
+        <SearchField label={t('common.search')} placeholder={t('library.searchPlaceholder')} value={query} onChange={setQuery} maxWidth={9999} />
+      </div>
       <div className="page-toolbar">
-        <div role="group" aria-label={t('library.showTypes')} data-tip={t('library.filterNote')} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <div role="group" aria-label={t('library.showTypes')} data-tip={t('library.filterNote')} className="lib-chips">
           {chip('songs', t('library.chipSongs'))}
           {chip('playlists', t('library.chipPlaylists'))}
           {chip('groups', t('library.chipGroups'))}
         </div>
-        <CreateButton />
+        <span className="only-wide" style={{ marginLeft: 'auto' }}>
+          <CreateButton />
+        </span>
       </div>
 
       {cards.length === 0 ? (
@@ -130,10 +142,10 @@ export default function Library() {
           <EmptyState icon="library" title={t('library.nothingSelected')} body={t('library.nothingSelectedBody')} />
         )
       ) : (
-        <div style={{ marginTop: 24, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16 }}>
+        <div className="lib-grid">
           {cards.slice(0, 600).map((c) => (
             <CardLink key={c.kind + c.id} kind={c.kind} item={c.item} current={c.kind === 'songs' && c.id === nowPlaying} onOpen={c.onOpen} href={c.kind === 'songs' ? undefined : `/${c.kind}/${c.id}`}>
-              <CardArt kind={c.kind} count={c.count} meta={c.meta} current={c.kind === 'songs' && c.id === nowPlaying} />
+              <CardArt kind={c.kind} count={c.count} meta={c.meta} current={c.kind === 'songs' && c.id === nowPlaying} local={c.kind === 'songs' && !!(c.item.kind === 'song' && c.item.track.device?.local)} />
               <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, padding: '0 4px 4px' }}>
                 <span className="ellipsis" style={{ fontSize: 16, fontWeight: 600 }}>
                   {c.name}
@@ -174,8 +186,8 @@ function CardLink({ href, onOpen, current, item, children }: { kind: Kind; href?
 const kindIcon: Record<Kind, IconName> = { songs: 'note', playlists: 'playlist', groups: 'group' };
 
 /** Card art per kind (designs/proposals/LibraryCards): sleeve, 2×2 mosaic, folder. */
-function CardArt({ kind, count, meta, current }: { kind: Kind; count: number; meta: string; current: boolean }) {
-  if (kind === 'songs') return <SongCardArt current={current} />;
+function CardArt({ kind, count, meta, current, local }: { kind: Kind; count: number; meta: string; current: boolean; local?: boolean }) {
+  if (kind === 'songs') return <SongCardArt current={current} local={local} />;
   if (kind === 'playlists') return <PlaylistArt width="100%" height="auto" songs={count} style={{ aspectRatio: '4 / 3', gap: 5 }} />;
   return (
     <span aria-hidden="true" style={{ aspectRatio: '4 / 3', display: 'flex', alignItems: 'flex-end', padding: '4% 3% 0' }}>
@@ -184,10 +196,12 @@ function CardArt({ kind, count, meta, current }: { kind: Kind; count: number; me
   );
 }
 
-function SongCardArt({ current }: { current: boolean }) {
+function SongCardArt({ current, local }: { current: boolean; local?: boolean }) {
+  const t = useT();
   return (
     <span aria-hidden="true" className={'song-art' + (current ? ' current' : '')}>
       {current ? <NowPlaying /> : <Icon name="note" size={38} strokeWidth={1.8} />}
+      {local && !current && <span className="sleeve-badge">{t('status.onDevice')}</span>}
     </span>
   );
 }
@@ -197,7 +211,8 @@ function NowPlaying() {
 }
 
 /** One round + with a menu: New playlist, New group (designs/proposals/Round3 #create). */
-function CreateButton() {
+/** New playlist / New group. round: the outlined + beside the title on phones. */
+function CreateButton({ round }: { round?: boolean }) {
   const t = useT();
   const dialogs = useDialogs();
   const [open, setOpen] = useState(false);
@@ -211,8 +226,8 @@ function CreateButton() {
       <button
         ref={btn}
         type="button"
-        className={'round-btn create-btn' + (open ? ' open' : '')}
-        style={{ marginLeft: 'auto' }}
+        className={round ? 'add-round add-outlined' : 'round-btn create-btn' + (open ? ' open' : '')}
+        style={round ? undefined : { marginLeft: 'auto' }}
         aria-label={t('library.create')}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -220,7 +235,7 @@ function CreateButton() {
         data-tip-align="end"
         onClick={() => setOpen((o) => !o)}
       >
-        <Icon name="plus" size={22} />
+        <Icon name="plus" size={round ? 24 : 22} strokeWidth={round ? 2.4 : undefined} />
       </button>
       {open && (
         <Menu anchor={btn} onClose={() => setOpen(false)} label={t('library.create')} width={230}>

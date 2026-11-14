@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { en } from './en';
 import { ptBR } from './pt-BR';
+import { phone } from './phone';
 import { formatBytes, formatClock, formatLength, translate } from './index';
 
 const placeholders = (m: unknown): string[] => {
@@ -14,6 +15,16 @@ describe('message catalog', () => {
     for (const key of Object.keys(en) as (keyof typeof en)[]) {
       expect(placeholders(ptBR[key]), key).toEqual(placeholders(en[key]));
       expect(typeof ptBR[key], key).toBe(typeof en[key]);
+    }
+  });
+  it('has the phone wording for the same keys in both languages, with the same placeholders', () => {
+    expect(Object.keys(phone['pt-BR']).sort()).toEqual(Object.keys(phone.en).sort());
+    for (const [key, msg] of Object.entries(phone.en) as [keyof typeof en, string][]) {
+      expect(key in en, key).toBe(true);
+      expect(placeholders(msg), key).toEqual(placeholders(en[key]));
+      expect(placeholders(phone['pt-BR'][key]), key).toEqual(placeholders(en[key]));
+      expect(typeof msg, key).toBe(typeof en[key]);
+      expect(JSON.stringify(msg) + JSON.stringify(phone['pt-BR'][key]), key).not.toMatch(/computer|computador/i);
     }
   });
   it('has no empty messages', () => {

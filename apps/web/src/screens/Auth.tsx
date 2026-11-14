@@ -69,8 +69,8 @@ export default function Auth({ mode }: { mode: 'login' | 'register' }) {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexWrap: 'wrap' }}>
-      <aside style={{ flex: '1 1 400px', padding: '32px clamp(20px, 4vw, 56px)', background: 'var(--charcoal)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 40 }}>
+    <div className="auth" style={{ minHeight: '100vh', display: 'flex', flexWrap: 'wrap' }}>
+      <aside className="auth-aside" style={{ flex: '1 1 400px', padding: '32px clamp(20px, 4vw, 56px)', background: 'var(--charcoal)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 40 }}>
         <Brand to="/" onSurface />
         <div aria-hidden="true" style={{ position: 'relative', width: 'min(360px, 100%)', aspectRatio: '38 / 30', alignSelf: 'center' }}>
           <div className="vinyl" style={{ position: 'absolute', left: '36%', top: '6%', width: '60%', aspectRatio: '1' }} />
@@ -96,15 +96,16 @@ export default function Auth({ mode }: { mode: 'login' | 'register' }) {
         </div>
         <p style={{ margin: 0, fontSize: 15, lineHeight: 1.5, color: 'var(--muted)', maxWidth: 380 }}>{t('auth.aside')}</p>
       </aside>
-      <main style={{ flex: '999 1 480px', padding: '40px clamp(20px, 5vw, 80px)', display: 'flex', flexDirection: 'column' }}>
+      <main className="auth-main" style={{ flex: '999 1 480px', padding: '40px clamp(20px, 5vw, 80px)', display: 'flex', flexDirection: 'column' }}>
         <div style={{ alignSelf: 'flex-end' }}>
           <LangSelect value={locale} onChange={setLocale} />
         </div>
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ width: '100%', maxWidth: 440 }}>
+        <div className="auth-center" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div className="auth-box" style={{ width: '100%', maxWidth: 440 }}>
             <h1 className="page-title" style={{ fontSize: 36 }}>
               {reg ? t('auth.createAccount') : t('auth.welcomeBack')}
             </h1>
+            {!reg && <p className="only-narrow auth-sub">{t('auth.loginSub')}</p>}
             <div role="tablist" aria-label={t('auth.tabs')} className="seg">
               <button type="button" role="tab" aria-selected={!reg} onClick={() => switchTo('login')}>
                 {t('auth.loginButton')}
@@ -113,7 +114,7 @@ export default function Auth({ mode }: { mode: 'login' | 'register' }) {
                 {t('start.register')}
               </button>
             </div>
-            <form onSubmit={submit} style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 16 }} noValidate>
+            <form className="auth-form" onSubmit={submit} style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 16 }} noValidate>
               <div className="field">
                 <label className="label" htmlFor={emailId}>
                   {t('auth.email')}
@@ -184,10 +185,20 @@ export default function Auth({ mode }: { mode: 'login' | 'register' }) {
                 </label>
               )}
               {error && <Alert>{error}</Alert>}
-              <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={!canSubmit || busy} style={{ marginTop: 8 }}>
+              <button type="submit" className="btn btn-primary btn-lg btn-block auth-submit" disabled={!canSubmit || busy} style={{ marginTop: 8 }}>
                 {reg ? t('auth.createButton') : t('auth.loginButton')}
               </button>
-              <p style={{ margin: 0, textAlign: 'center', fontSize: 13, color: 'var(--muted-2)' }}>{reg ? t('auth.noVerification') : t('auth.stay90')}</p>
+              <p className={'auth-note' + (reg ? ' after' : ' before')} style={{ margin: 0, textAlign: 'center', fontSize: 13, color: 'var(--muted-2)' }}>
+                {reg ? t('auth.noVerification') : t('auth.stay90')}
+              </p>
+              {!reg && (
+                <p className="only-narrow auth-switch">
+                  {t('auth.newHere')}{' '}
+                  <button type="button" className="link-btn" onClick={() => switchTo('register')}>
+                    {t('auth.createLink')}
+                  </button>
+                </p>
+              )}
             </form>
           </div>
         </div>

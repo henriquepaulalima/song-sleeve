@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { formatBytes, formatLastActive, type SessionDoc, type Summary } from '@song-sleeve/core';
 import { useDialogs } from '../app/dialogs';
-import { useCatalog } from '../app/hooks';
+import { useCatalog, useNarrow } from '../app/hooks';
 import { useI18n } from '../app/i18n';
 import { api } from '../app/services';
 import { platform } from '../app/platform';
@@ -12,13 +13,18 @@ import { LangSelect } from '../components/common';
 import { Icon, type IconName } from '../components/Icon';
 import { PRIVACY_URL, TERMS_URL } from './Auth';
 
-/** designs/WebProfile. The web has no local-song count and no "Log out and remove" (§8.3). */
+/**
+ * designs/WebProfile (designs/Profile on phones, where the installed app's
+ * Settings opens from a gear by the title). The web has no local-song count and
+ * no "Log out and remove" (§8.3).
+ */
 export default function Profile() {
   const { t, locale } = useI18n();
   const session = useSession();
   const dialogs = useDialogs();
   const toasts = useToasts();
   const cat = useCatalog();
+  const narrow = useNarrow();
   const me = session.me!;
   const [summary, setSummary] = useState<Summary | null>(null);
   const [sessions, setSessions] = useState<SessionDoc[]>([]);
@@ -63,11 +69,31 @@ export default function Profile() {
   const used = (summary?.storage_used_bytes ?? 0) + (summary?.storage_reserved_bytes ?? 0);
   const pct = quota > 0 ? Math.min(100, (used / quota) * 100) : 0;
   const near = pct >= 90;
+  const logoutAllConfirm = (
+    <div role="alert" style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: 14, borderRadius: 14, background: 'var(--sand)', color: 'var(--ink)' }}>
+      <span style={{ flex: '1 1 240px', fontSize: 14, lineHeight: 1.45 }}>
+        <strong>{t('profile.logoutAllTitle')}</strong> {t('profile.logoutAllBody')}
+      </span>
+      <button type="button" className="btn btn-sm" style={{ background: 'transparent', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1.5px rgba(22,22,21,.5)' }} onClick={() => setAsking(null)}>
+        {t('common.cancel')}
+      </button>
+      <button type="button" className="btn btn-primary btn-sm" onClick={() => void revokeAll()}>
+        {t('profile.logoutAllConfirm')}
+      </button>
+    </div>
+  );
   const deviceIcon = (p: string): IconName => (p === 'web' ? 'globe' : p === 'android' || p === 'ios' ? 'phone' : 'laptop');
 
   return (
     <>
-      <h1 className="page-title">{t('profile.title')}</h1>
+      <div className="profile-head">
+        <h1 className="page-title">{t('profile.title')}</h1>
+        {platform.nav?.map((n) => (
+          <Link key={n.to} to={n.to} className="round-btn only-narrow-flex" aria-label={t(n.label)}>
+            <Icon name={n.icon} />
+          </Link>
+        ))}
+      </div>
       <div style={{ marginTop: 24, display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 360px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 20 }}>
           <section className="card" aria-labelledby="h-acc">
@@ -151,26 +177,14 @@ export default function Profile() {
               <p id="h-dev" className="cap" style={{ margin: 0 }}>
                 {t('profile.devices')}
               </p>
-              <button type="button" className="btn btn-secondary btn-sm" style={{ boxShadow: 'inset 0 0 0 1.5px var(--orange)' }} onClick={() => setAsking('__all')}>
+              <button type="button" className="btn btn-secondary btn-sm only-wide" style={{ boxShadow: 'inset 0 0 0 1.5px var(--orange)' }} onClick={() => setAsking('__all')}>
                 {t('profile.logoutAll')}
               </button>
             </div>
-            {asking === '__all' && (
-              <div role="alert" style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: 14, borderRadius: 14, background: 'var(--sand)', color: 'var(--ink)' }}>
-                <span style={{ flex: '1 1 240px', fontSize: 14, lineHeight: 1.45 }}>
-                  <strong>{t('profile.logoutAllTitle')}</strong> {t('profile.logoutAllBody')}
-                </span>
-                <button type="button" className="btn btn-sm" style={{ background: 'transparent', color: 'var(--ink)', boxShadow: 'inset 0 0 0 1.5px rgba(22,22,21,.5)' }} onClick={() => setAsking(null)}>
-                  {t('common.cancel')}
-                </button>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => void revokeAll()}>
-                  {t('profile.logoutAllConfirm')}
-                </button>
-              </div>
-            )}
+            {asking === '__all' && !narrow && logoutAllConfirm}
             <ul style={{ listStyle: 'none', margin: '8px 0 0', padding: 0 }}>
               {sessions.map((d, i) => (
-                <li key={d.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14, minHeight: 68, padding: '8px 2px', boxShadow: i === 0 ? 'none' : 'inset 0 1px 0 rgba(255,255,255,.08)' }}>
+                <li key={d.id} style={{ display: 'flex', flexWrap: asking === d.id ? 'wrap' : 'nowrap', alignItems: 'center', gap: 14, minHeight: 68, padding: '8px 2px', boxShadow: i === 0 ? 'none' : 'inset 0 1px 0 rgba(255,255,255,.08)' }}>
                   <span aria-hidden="true" style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--well)', color: d.current ? 'var(--sand)' : 'var(--white)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
                     <Icon name={deviceIcon(d.device.platform)} size={20} />
                   </span>
@@ -181,7 +195,7 @@ export default function Profile() {
                     <span style={{ fontSize: 13, color: 'var(--muted-2)' }}>{d.current ? t('time.activeNow') : formatLastActive(locale, d.last_active_at)}</span>
                   </span>
                   {d.current ? (
-                    <span style={{ padding: '5px 10px', borderRadius: 999, background: 'var(--sand)', color: 'var(--ink)', fontSize: 12, fontWeight: 700 }}>{t('profile.thisDevice')}</span>
+                    <span style={{ flex: 'none', padding: '5px 10px', borderRadius: 999, background: 'var(--sand)', color: 'var(--ink)', fontSize: 12, fontWeight: 700 }}>{t('profile.thisDevice')}</span>
                   ) : asking === d.id ? (
                     <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                       <span style={{ fontSize: 13, color: 'var(--text-soft)' }}>{t('profile.signOutDevice')}</span>
@@ -193,13 +207,18 @@ export default function Profile() {
                       </button>
                     </span>
                   ) : (
-                    <button type="button" className="btn btn-secondary btn-sm" aria-label={t('profile.logoutDevice', { name: d.device.label })} onClick={() => setAsking(d.id)}>
+                    <button type="button" className="btn btn-secondary btn-sm device-logout" aria-label={t('profile.logoutDevice', { name: d.device.label })} onClick={() => setAsking(d.id)}>
                       {t('profile.logout')}
                     </button>
                   )}
                 </li>
               ))}
             </ul>
+            {narrow && (asking === '__all' ? logoutAllConfirm : (
+              <button type="button" className="btn btn-secondary logout-all" onClick={() => setAsking('__all')}>
+                {t('profile.logoutAll')}
+              </button>
+            ))}
           </section>
 
           {/* Installed apps list the shortcuts in Settings. */}
@@ -210,20 +229,9 @@ export default function Profile() {
               {t('profile.security')}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <button type="button" className="btn btn-well" style={{ justifyContent: 'flex-start', minHeight: 54, fontWeight: 600 }} onClick={() => dialogs.open({ kind: 'changePassword' })}>
-                <Icon name="lock" size={20} style={{ color: 'var(--sand)' }} />
-                {t('profile.changePassword')}
-              </button>
-              <button type="button" className="btn btn-well" style={{ justifyContent: 'flex-start', minHeight: 54, fontWeight: 600 }} onClick={() => void session.logout()}>
-                <Icon name="logout" size={20} style={{ color: 'var(--sand)' }} />
-                {t('profile.logoutCurrent')}
-              </button>
-              {platform.logoutAndRemove && (
-                <button type="button" className="btn btn-well" style={{ justifyContent: 'flex-start', minHeight: 54, fontWeight: 600 }} onClick={() => setAsking('__remove')}>
-                  <Icon name="trash" size={20} style={{ color: 'var(--sand)' }} />
-                  {t('logout.remove')}
-                </button>
-              )}
+              <ActionRow icon="lock" label={t('profile.changePassword')} onClick={() => dialogs.open({ kind: 'changePassword' })} />
+              <ActionRow icon="logout" label={t('profile.logoutCurrent')} onClick={() => void session.logout()} />
+              {platform.logoutAndRemove && <ActionRow icon="logout" accent label={t('logout.remove')} sub={t('profile.removeSub')} onClick={() => setAsking('__remove')} />}
               {asking === '__remove' && platform.logoutAndRemove && (
                 <div role="alertdialog" aria-labelledby="rm-t" style={{ padding: 16, borderRadius: 16, background: 'var(--sand)', color: 'var(--ink)' }}>
                   <strong id="rm-t">{t('logout.removeTitle')}</strong>
@@ -254,5 +262,19 @@ export default function Profile() {
         </div>
       </div>
     </>
+  );
+}
+
+/** An account action (designs/Profile): a bordered row with an icon, a label that wraps, and a chevron. */
+function ActionRow({ icon, label, sub, accent, onClick }: { icon: IconName; label: string; sub?: ReactNode; accent?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="action-row" onClick={onClick}>
+      <Icon name={icon} size={20} style={{ color: accent ? 'var(--orange)' : 'var(--sand)', flex: 'none' }} />
+      <span className="action-row-text">
+        <span className="action-row-label">{label}</span>
+        {sub && <span className="action-row-sub">{sub}</span>}
+      </span>
+      <Icon name="chevronRight" size={18} style={{ color: 'var(--muted)', flex: 'none' }} />
+    </button>
   );
 }

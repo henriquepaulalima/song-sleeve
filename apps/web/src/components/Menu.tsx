@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackLayer } from '../app/back';
 import { Icon, type IconName } from './Icon';
 
 /** A trigger element, or a point (a right-click). */
@@ -42,6 +43,7 @@ export function Menu({
   // focus) must not be set up again when the parent re-renders, e.g. on a toggle.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useBackLayer(onClose);
 
   useLayoutEffect(() => {
     const a = anchorRect(anchor);
@@ -60,8 +62,8 @@ export function Menu({
 
   useEffect(() => {
     const el = ref.current;
-    el?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus();
-    const onDown = (e: MouseEvent) => {
+    el?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus({ preventScroll: true });
+    const onDown = (e: PointerEvent) => {
       const target = e.target as Element;
       // Clicks inside a submenu (another .menu) don't close the parent.
       if (target.closest?.('.menu') || anchorEl(anchor)?.contains(target)) return;
@@ -84,17 +86,28 @@ export function Menu({
         e.preventDefault();
         const i = items.indexOf(document.activeElement as HTMLElement);
         const n = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
-        items[n]?.focus();
+        items[n]?.focus({ preventScroll: true });
       }
     };
-    const onScroll = () => closeRef.current();
-    document.addEventListener('mousedown', onDown);
+    const onResize = () => closeRef.current();
+    // Scrolling the page (a touch scroll fires no press outside) closes it;
+    // scrolling a list inside a menu doesn't. Only the user's gestures count: the
+    // page also scrolls by itself, e.g. when rows above change as songs sync.
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('.menu')) return;
+      closeRef.current();
+    };
+    document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onScroll);
+    window.addEventListener('resize', onResize);
+    document.addEventListener('touchmove', onScroll, { passive: true });
+    document.addEventListener('wheel', onScroll, { passive: true });
     return () => {
-      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('touchmove', onScroll);
+      document.removeEventListener('wheel', onScroll);
     };
   }, [anchor]);
 

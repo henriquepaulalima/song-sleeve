@@ -3,7 +3,7 @@
  * shown in Settings, so they can't drift apart.
  */
 import { useEffect } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, type Location } from 'react-router';
 import type { MessageKey } from '@song-sleeve/core';
 import { openSearch } from './search';
 import { player } from './services';
@@ -96,7 +96,8 @@ function shouldIgnore(e: KeyboardEvent, action: ShortcutAction): boolean {
 /** The global handler, mounted once for signed-in screens. */
 export function useShortcuts(): void {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const action = actionFor(e);
@@ -131,7 +132,7 @@ export function useShortcuts(): void {
           break;
         case 'fullPlayer':
           if (pathname === '/playing') closeFull(navigate);
-          else navigate('/playing');
+          else navigate('/playing', { state: { background: location } satisfies FullPlayerState });
           break;
         case 'closeFull':
           if (pathname !== '/playing') return;
@@ -145,11 +146,28 @@ export function useShortcuts(): void {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [navigate, pathname]);
+  }, [navigate, pathname, location]);
 }
 
-/** Leaves the full-screen player: back if there's history, otherwise Songs. */
+/**
+ * The full player is a layer over the page it was opened from: /playing carries
+ * that page as state.background, and App keeps rendering it underneath.
+ */
+export interface FullPlayerState {
+  background: Location;
+}
+
+export function backgroundOf(location: Location): Location | null {
+  return (location.state as FullPlayerState | null)?.background ?? null;
+}
+
+/** Link state for opening the full player over the current page. */
+export function useFullPlayerState(): FullPlayerState {
+  return { background: useLocation() };
+}
+
+/** Leaves the full-screen player: back to the page under it, or Home when opened directly. */
 export function closeFull(navigate: ReturnType<typeof useNavigate>): void {
-  if (window.history.length > 1) navigate(-1);
-  else navigate('/songs');
+  if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1);
+  else navigate('/home', { replace: true });
 }

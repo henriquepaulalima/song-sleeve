@@ -9,7 +9,12 @@ interface Toast {
   kind: 'info' | 'alert';
   icon: IconName;
   action?: { label: string; run: () => void };
+  /** Playing its closing animation; removed when it ends. */
+  leaving?: boolean;
 }
+
+/** Matches the toast-out animation in app.css. */
+const LEAVE_MS = 180;
 
 interface Toasts {
   show: (text: string, opts?: { kind?: Toast['kind']; icon?: IconName; action?: Toast['action']; ms?: number }) => void;
@@ -57,11 +62,16 @@ export function useErrorText() {
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const t = useT();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seq = useRef(0);
   const errorText = useErrorText();
 
-  const dismiss = useCallback((id: number) => setToasts((ts) => ts.filter((x) => x.id !== id)), []);
+  // Closing plays the exit animation first, then drops the toast.
+  const dismiss = useCallback((id: number) => {
+    setToasts((ts) => ts.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
+    setTimeout(() => setToasts((ts) => ts.filter((x) => x.id !== id)), LEAVE_MS);
+  }, []);
 
   const show = useCallback<Toasts['show']>(
     (text, opts = {}) => {
@@ -88,14 +98,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="toasts" aria-live="polite">
         {toasts.map((x) => (
-          <div key={x.id} className={'toast' + (x.kind === 'alert' ? ' alert-kind' : '')} role={x.kind === 'alert' ? 'alert' : 'status'}>
+          <div key={x.id} className={'toast' + (x.kind === 'alert' ? ' alert-kind' : '') + (x.leaving ? ' leaving' : '')} role={x.kind === 'alert' ? 'alert' : 'status'}>
             <Icon name={x.icon} />
-            <span>{x.text}</span>
+            <span className="toast-text">{x.text}</span>
             {x.action && (
               <button type="button" className="link-btn" onClick={() => (x.action!.run(), dismiss(x.id))}>
                 {x.action.label}
               </button>
             )}
+            <button type="button" className="toast-close" aria-label={t('common.close')} onClick={() => dismiss(x.id)}>
+              <Icon name="close" size={18} />
+            </button>
           </div>
         ))}
       </div>

@@ -1,9 +1,9 @@
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { formatClock, playlistsOfTrack, songStatus, type MessageKey, type Playlist, type SongStatus, type Track } from '@song-sleeve/core';
+import { currentDevice, formatClock, playlistsOfTrack, songStatus, type MessageKey, type Playlist, type SongStatus, type Track } from '@song-sleeve/core';
 import { useActions } from '../app/actions';
 import { useDialogs } from '../app/dialogs';
-import { useCatalog, useIsPlaying, useSignal } from '../app/hooks';
+import { useCatalog, useIsPlaying, useNarrow, useSignal } from '../app/hooks';
 import { useT } from '../app/i18n';
 import { platform } from '../app/platform';
 import { player, replacements } from '../app/services';
@@ -15,9 +15,9 @@ import { Equalizer } from './Sleeves';
 
 type BadgeKind = 'quiet' | 'outline' | 'progress' | 'alert';
 
-export function StatusBadge({ label, kind, icon, small }: { label: string; kind: BadgeKind; icon: IconName; small?: boolean }) {
+export function StatusBadge({ label, kind, icon, small, phone }: { label: string; kind: BadgeKind; icon: IconName; small?: boolean; phone?: boolean }) {
   return (
-    <span className={`badge badge-${kind}`} style={small ? { padding: '1px 7px', fontSize: 11, borderRadius: 6 } : undefined}>
+    <span className={`badge badge-${kind}` + (phone ? ' badge-phone' : '')} style={small ? { padding: '1px 7px', fontSize: 11, borderRadius: 6 } : undefined}>
       {!small && <Icon name={icon} />}
       {label}
     </span>
@@ -39,7 +39,7 @@ export function statusView(s: SongStatus, t: (k: MessageKey, p?: Record<string, 
     case 'attention':
       return { label: t('status.attention'), kind: 'alert', icon: 'alert', pct: null };
     case 'local':
-      return { label: t('status.onDevice'), kind: 'outline', icon: 'laptop', pct: null };
+      return { label: t('status.onDevice'), kind: 'outline', icon: currentDevice() === 'phone' ? 'phone' : 'laptop', pct: null };
     case 'queued':
       return { label: t('status.queued'), kind: 'progress', icon: 'clock', pct: null };
     case 'failed':
@@ -54,6 +54,8 @@ export function statusView(s: SongStatus, t: (k: MessageKey, p?: Record<string, 
 export interface RowContext {
   /** Present inside a playlist: adds "Remove from playlist". */
   playlist?: Playlist;
+  /** Reorder mode: tapping a row doesn't play it. */
+  reordering?: boolean;
   showArtist?: boolean;
   grip?: ReactNode;
   moveToTop?: () => void;
@@ -94,9 +96,66 @@ export function SongRow({
   // the grip, menus portaled from it) or when the press started on one of them.
   const pressOnControl = useRef(false);
   // The row that's playing toggles pause instead of restarting the song.
-  const activate = () => (playing ? void player.toggle() : onPlay());
+  const activate = () => {
+    if (ctx.reordering) return;
+    if (playing) void player.toggle();
+    else onPlay();
+  };
   const isControl = (el: EventTarget) => !!(el as Element).closest?.('a, button, input, .grip, .menu, [role="menu"]');
   const context = useContextMenu();
+  const narrow = useNarrow();
+  const rowProps = {
+    ref: rowRef,
+    'data-track-id': track.id,
+    onPointerDown: (e: React.PointerEvent) => (pressOnControl.current = isControl(e.target)),
+    onContextMenu: context.onContextMenu,
+    onClick: (e: React.MouseEvent) => {
+      if (pressOnControl.current || isControl(e.target) || dragging) return;
+      activate();
+    },
+  };
+  const tail = (
+    <>
+      <SongMenuButton track={track} ctx={ctx} statusLabel={status.label} statusKind={status.kind} />
+      {context.at && <SongMenu track={track} ctx={ctx} anchor={context.at} onClose={context.close} statusLabel={status.label} statusKind={status.kind} onPlay={playing ? undefined : onPlay} />}
+      {status.pct != null && (
+        <span aria-hidden="true" className="row-bar">
+          <span style={{ width: `${status.pct}%` }} />
+        </span>
+      )}
+    </>
+  );
+  if (narrow) {
+    // Phones (designs/SongRow): the name over the status and artist; a synced
+    // song shows a cloud instead of a badge.
+    const synced = status.icon === 'cloudCheck';
+    return (
+      <div {...rowProps} className={'song-row song-row-phone clickable' + (playing ? ' playing' : '') + (dragging ? ' dragging' : '')} style={style}>
+        {ctx.grip}
+        <button type="button" className="song-thumb" onClick={activate} aria-label={`${playing ? t('player.pause') : t('common.play')}: ${track.name}`}>
+          {playing ? <RowEqualizer /> : <Icon name="note" size={20} />}
+        </button>
+        <span className="sr-text">
+          <span className="sr-name ellipsis">{track.name}</span>
+          <span className="sr-sub">
+            {!synced && <StatusBadge {...status} phone />}
+            {showArtist && artist && (
+              <Link to={`/artists/${artist.id}`} className="artist-link ellipsis">
+                {artist.name}
+              </Link>
+            )}
+          </span>
+        </span>
+        {synced && (
+          <span role="img" aria-label={status.label} className="sr-synced">
+            <Icon name="cloudCheck" size={18} />
+          </span>
+        )}
+        <span className="mono sr-dur">{formatClock(track.duration_ms / 1000)}</span>
+        {tail}
+      </div>
+    );
+  }
   return (
     <div
       ref={rowRef}

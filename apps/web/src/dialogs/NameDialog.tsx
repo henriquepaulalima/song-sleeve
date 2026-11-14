@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { MAX_ARTIST_NAME, MAX_GROUP_NAME, MAX_PLAYLIST_NAME, charCount, cleanName, nameProblem, type Artist, type Group, type Playlist } from '@song-sleeve/core';
-import type { DialogSpec } from '../app/dialogs';
+import { useDialogs, type DialogSpec } from '../app/dialogs';
 import { useCatalog } from '../app/hooks';
 import { useT } from '../app/i18n';
 import { api, catalog } from '../app/services';
@@ -17,7 +17,12 @@ export default function NameDialog({ spec, onClose }: { spec: Spec; onClose: () 
   const errorText = useErrorText();
   const toasts = useToasts();
   const cat = useCatalog();
+  const dialogs = useDialogs();
   const id = useId();
+  // Opened from Add to groups / Add playlists: closing goes back there with the
+  // same ticks, plus what was just created.
+  const back = (spec.kind === 'createGroup' || spec.kind === 'createPlaylist') && spec.returnTo;
+  const close = (added?: string) => (back ? dialogs.open({ ...back, picked: added ? [...back.picked, added] : back.picked }) : onClose());
   const current =
     spec.kind === 'renamePlaylist' ? cat.playlists.get(spec.id) : spec.kind === 'renameGroup' ? cat.groups.get(spec.id) : spec.kind === 'renameArtist' ? cat.artists.get(spec.id) : undefined;
   const [name, setName] = useState(current?.name ?? '');
@@ -46,6 +51,7 @@ export default function NameDialog({ spec, onClose }: { spec: Spec; onClose: () 
         case 'createPlaylist': {
           const r = await api.mutate<{ playlist: Playlist }>('POST', '/me/playlists', { name: value });
           catalog.upsertPlaylist(r.playlist);
+          if (back) return close(r.playlist.id);
           if (spec.addTrackId) {
             // Created from a song's "Add to playlist": add it and stay on this page.
             const added = await api.mutate<{ playlist: Playlist }>('POST', `/me/playlists/${r.playlist.id}/songs`, { track_ids: [spec.addTrackId], expected_revision: r.playlist.revision });
@@ -61,6 +67,7 @@ export default function NameDialog({ spec, onClose }: { spec: Spec; onClose: () 
         case 'createGroup': {
           const r = await api.mutate<{ group: Group }>('POST', '/me/groups', { name: value });
           catalog.upsertGroup(r.group);
+          if (back) return close(r.group.id);
           onClose();
           navigate(`/groups/${r.group.id}`);
           return;
@@ -90,7 +97,7 @@ export default function NameDialog({ spec, onClose }: { spec: Spec; onClose: () 
   };
 
   return (
-    <Dialog title={title} onClose={onClose} width={540}>
+    <Dialog title={title} onClose={() => close()} width={540}>
       <form onSubmit={submit}>
         <div className="field" style={{ marginTop: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -110,7 +117,7 @@ export default function NameDialog({ spec, onClose }: { spec: Spec; onClose: () 
           </div>
         )}
         <div className="dialog-actions" style={{ marginTop: 26 }}>
-          <button type="button" className="btn btn-secondary btn-md" onClick={onClose}>
+          <button type="button" className="btn btn-secondary btn-md" onClick={() => close()}>
             {t('common.cancel')}
           </button>
           <button type="submit" className="btn btn-primary btn-md" disabled={!!problem || busy || !!unchanged}>

@@ -37,6 +37,21 @@ export function useUploads(): readonly UploadItem[] {
   return useSyncExternalStore(uploads.subscribe, uploads.getItems);
 }
 
+const narrowQuery = '(max-width: 760px)';
+
+/** True on phone-width screens, where the layout follows the phone designs. */
+export function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(narrowQuery);
+      m.addEventListener('change', cb);
+      return () => m.removeEventListener('change', cb);
+    },
+    () => window.matchMedia(narrowQuery).matches,
+    () => false,
+  );
+}
+
 export function useSignal<T>(s: Signal<T>): T {
   return useSyncExternalStore(s.subscribe, s.get);
 }

@@ -62,6 +62,26 @@ describe('searchCatalog', () => {
     expect(r.song[0]).toMatchObject({ id: 't1', tier: 2, nameRanges: [[4, 8], [9, 12]] });
   });
 
+  it('finds artists for the phone artist list by a later word or a misspelling', () => {
+    const s = new CatalogStore();
+    s.loadSnapshot([
+      {
+        cursor: 1,
+        tracks: [],
+        artists: [
+          { id: 'b', name: 'The Beatles', revision: 1, created_at: at },
+          { id: 'm', name: 'Metallica', revision: 1, created_at: at },
+        ],
+        playlists: [],
+        groups: [],
+        preferences: { songs: true, playlists: true, groups: true, revision: 1 },
+        scopes: [],
+      },
+    ]);
+    expect(searchCatalog(s.getState(), 'beatles').artist.map((h) => h.id)).toEqual(['b']);
+    expect(searchCatalog(s.getState(), 'metalica').artist.map((h) => h.id)).toEqual(['m']);
+  });
+
   it('tolerates typos', () => {
     const r = searchCatalog(catalog(), 'raney shokne');
     expect(r.artist[0]).toMatchObject({ id: 'ar1', tier: 4 });

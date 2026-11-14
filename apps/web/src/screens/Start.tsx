@@ -3,17 +3,17 @@ import { Brand, LangToggle, useLocaleState } from '../components/common';
 import { Icon } from '../components/Icon';
 import { useT } from '../app/i18n';
 
-/** designs/WebStart: welcome with Log in, Register and the language switch. */
+/** designs/WebStart (designs/Main on phones): welcome with Log in, Register and the language switch. */
 export default function Start() {
   const t = useT();
   const [locale, setLocale] = useLocaleState();
   return (
-    <div className="public">
+    <div className="public start">
       <header className="public-top">
         <Brand />
         <LangToggle value={locale} onChange={setLocale} />
       </header>
-      <main style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '48px 80px', marginTop: 32 }}>
+      <main className="start-main" style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '48px 80px', marginTop: 32 }}>
         <div aria-hidden="true" className="hero-art">
           <div className="vinyl" style={{ position: 'absolute', left: '34%', top: '8%', width: '62%', aspectRatio: '1', boxShadow: '0 30px 50px -20px rgba(0,0,0,.8)' }} />
           <div
@@ -38,12 +38,12 @@ export default function Start() {
             </div>
           </div>
         </div>
-        <div style={{ flex: '0 1 460px', minWidth: 0 }}>
+        <div className="start-text" style={{ flex: '0 1 460px', minWidth: 0 }}>
           <h1 className="display" style={{ margin: 0, fontSize: 'clamp(40px, 5vw, 60px)', lineHeight: 1 }}>
             Song Sleeve
           </h1>
           <p style={{ margin: '18px 0 0', fontSize: 19, lineHeight: 1.5, color: 'var(--text-soft)' }}>{t('start.tagline')}</p>
-          <div style={{ marginTop: 32, display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+          <div className="start-actions" style={{ marginTop: 32, display: 'flex', flexWrap: 'wrap', gap: 12 }}>
             <Link to="/login" className="btn btn-primary btn-lg">
               {t('start.login')}
             </Link>

@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { planMoves } from '@song-sleeve/core';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, rectSortingStrategy, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { useBackLayer } from '../app/back';
 import { useT } from '../app/i18n';
+import { useToasts } from '../app/toasts';
 import { Icon } from './Icon';
 
 export interface RowHandle {
@@ -18,10 +21,11 @@ export interface RowHandle {
 type MoveFn<T> = (item: T, afterId: string | null, beforeId: string | null) => Promise<boolean>;
 
 /**
- * An ordered list with manual ordering (R-ORG-6). Dragging shows a preview; the
- * dropped order is only a preview until the server accepts it, and the last
- * accepted order comes back if it rejects the move (§7.6, R-MUT-2). Keyboard: focus
- * a handle and use ↑ ↓. Long lists render incrementally.
+ * An ordered list with manual ordering (R-ORG-6). Reordering is a mode (useReorder):
+ * the handles appear, drops and ↑ ↓ on a focused handle only change a draft, and
+ * Save sends it (§7.6, R-MUT-2: nothing shows as saved before the server accepts
+ * it). Outside the mode, Move to top / bottom apply at once, with the dropped order
+ * shown only until the server answers. Long lists render incrementally.
  */
 export function ReorderableList<T>({
   items,
@@ -29,23 +33,35 @@ export function ReorderableList<T>({
   getName,
   renderRow,
   onMove,
-  enabled,
+  draft = null,
+  onDraftChange,
+  canMove = true,
   label,
   className = 'song-list',
   pageSize = 150,
   revealId,
+  grid,
+  lead,
 }: {
   items: T[];
   getId: (t: T) => string;
   getName: (t: T) => string;
   renderRow: (item: T, handle: RowHandle) => ReactNode;
   onMove: MoveFn<T>;
-  enabled: boolean;
+  /** The order being edited in Reorder mode (useReorder), or null. */
+  draft?: string[] | null;
+  onDraftChange?: (next: string[]) => void;
+  /** Move to top / bottom outside the mode (off while the list is filtered). */
+  canMove?: boolean;
   label: string;
   className?: string;
   pageSize?: number;
   /** Renders at least up to this item, so it can be scrolled to. */
   revealId?: string | null;
+  /** The items are laid out in a grid (className sets its columns): drags move in two dimensions. */
+  grid?: boolean;
+  /** A fixed first entry that is not an item (an "Add" row or card); hidden while reordering. */
+  lead?: ReactNode;
 }) {
   const [preview, setPreview] = useState<string[] | null>(null);
   const [limit, setLimit] = useState(pageSize);
@@ -62,7 +78,9 @@ export function ReorderableList<T>({
   useEffect(() => setPreview(null), [accepted]);
 
   const byId = useMemo(() => new Map(items.map((i) => [getId(i), i])), [items, getId]);
-  const orderIds = preview ?? accepted;
+  const reordering = draft !== null;
+  // The draft keeps its order; items that arrived meanwhile go at the end.
+  const orderIds = reordering ? [...draft.filter((id) => byId.has(id)), ...accepted.filter((id) => !draft.includes(id))] : (preview ?? accepted);
   const ordered = orderIds.map((id) => byId.get(id)).filter((x): x is T => !!x);
   const visible = ordered.slice(0, limit);
 
@@ -79,6 +97,10 @@ export function ReorderableList<T>({
   const move = async (fromIdx: number, toIdx: number) => {
     if (fromIdx === toIdx || toIdx < 0 || toIdx >= orderIds.length) return;
     const next = arrayMove(orderIds, fromIdx, toIdx);
+    if (reordering) {
+      onDraftChange?.(next);
+      return;
+    }
     const id = orderIds[fromIdx]!;
     const after = next[toIdx - 1] ?? null;
     const before = next[toIdx + 1] ?? null;
@@ -94,8 +116,9 @@ export function ReorderableList<T>({
 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={visible.map(getId)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={visible.map(getId)} strategy={grid ? rectSortingStrategy : verticalListSortingStrategy}>
         <ol aria-label={label} className={className}>
+          {lead && !reordering && <li>{lead}</li>}
           {visible.map((item) => {
             const id = getId(item);
             const idx = orderIds.indexOf(id);
@@ -104,13 +127,13 @@ export function ReorderableList<T>({
                 key={id}
                 id={id}
                 name={getName(item)}
-                enabled={enabled}
+                enabled={reordering}
                 onKeyMove={(delta) => void move(idx, idx + delta)}
                 render={(h) =>
                   renderRow(item, {
                     ...h,
-                    moveToTop: enabled && idx > 0 ? () => void move(idx, 0) : undefined,
-                    moveToBottom: enabled && idx < orderIds.length - 1 ? () => void move(idx, orderIds.length - 1) : undefined,
+                    moveToTop: (reordering || canMove) && idx > 0 ? () => void move(idx, 0) : undefined,
+                    moveToBottom: (reordering || canMove) && idx < orderIds.length - 1 ? () => void move(idx, orderIds.length - 1) : undefined,
                   })
                 }
               />
@@ -148,6 +171,70 @@ function SortableRow({ id, name, enabled, onKeyMove, render }: { id: string; nam
     </button>
   ) : null;
   return <li ref={setNodeRef} style={style}>{render({ grip, setNodeRef: () => undefined, style: {}, dragging: isDragging })}</li>;
+}
+
+export interface Reorder {
+  /** The draft order while reordering, else null. */
+  draft: string[] | null;
+  setDraft: (next: string[]) => void;
+  start: () => void;
+  cancel: () => void;
+  save: () => Promise<void>;
+  saving: boolean;
+  changed: boolean;
+}
+
+/**
+ * Reorder mode for a list: Start copies the saved order into a draft, Cancel drops
+ * it, Save sends the fewest moves that reach it (planMoves), one by one, stopping
+ * at the first the server refuses; the list then shows what the server has.
+ */
+export function useReorder<T>(items: T[], getId: (t: T) => string, onMove: MoveFn<T>): Reorder {
+  const t = useT();
+  const toasts = useToasts();
+  const [draft, setDraft] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const saved = items.map(getId);
+  const changed = draft !== null && draft.join() !== saved.join();
+  // Back leaves Reorder mode, like Cancel.
+  useBackLayer(() => setDraft(null), draft !== null);
+  const save = async () => {
+    if (!draft) return;
+    const byId = new Map(items.map((i) => [getId(i), i]));
+    setSaving(true);
+    let done = true;
+    for (const m of planMoves(saved, draft)) {
+      const item = byId.get(m.id);
+      if (!item || !(await onMove(item, m.after, m.before))) {
+        done = false;
+        break;
+      }
+    }
+    setSaving(false);
+    setDraft(null);
+    if (!done) toasts.show(t('reorder.partial'), { kind: 'alert' });
+  };
+  return { draft, setDraft, start: () => setDraft(saved), cancel: () => setDraft(null), save, saving, changed };
+}
+
+/** The bar shown while reordering: what to do, Cancel and Save. */
+export function ReorderBar({ r }: { r: Reorder }) {
+  const t = useT();
+  if (!r.draft) return null;
+  return (
+    <div className="reorder-bar" role="toolbar" aria-label={t('reorder.start')}>
+      <span className="reorder-hint">
+        <Icon name="grip" size={18} />
+        {t('reorder.hint')}
+      </span>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={r.saving} onClick={r.cancel}>
+        {t('common.cancel')}
+      </button>
+      <button type="button" className="btn btn-primary btn-sm" disabled={r.saving || !r.changed} onClick={() => void r.save()}>
+        {r.saving ? t('reorder.saving') : t('reorder.save')}
+      </button>
+    </div>
+  );
 }
 
 /** Plain incremental list for read-only orders (artist pages, search results). */

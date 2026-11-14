@@ -1,18 +1,33 @@
+import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { artistTracks, artistsByName, songCountByArtist } from '@song-sleeve/core';
+import { artistTracks, artistsByName, searchCatalog, songCountByArtist, type Artist } from '@song-sleeve/core';
 import { useDialogs } from '../app/dialogs';
-import { useCatalog, useCatalogSelect, useCurrentTrackId } from '../app/hooks';
+import { useCatalog, useCatalogSelect, useCurrentTrackId, useNarrow, usePlayerValue } from '../app/hooks';
 import { useT } from '../app/i18n';
 import { player } from '../app/services';
-import { EmptyState } from '../components/common';
+import { tipFor } from '../app/shortcuts';
+import { CollectionHeader } from '../components/CollectionHeader';
+import { EmptyState, SearchField } from '../components/common';
 import { Icon } from '../components/Icon';
+import { Menu, MenuDivider, MenuItem } from '../components/Menu';
 import { AddSongsButton, PageHeader } from '../components/PageHeader';
 import { SyncControl } from '../components/SyncControl';
 import { IncrementalList } from '../components/ReorderableList';
 import { SongRow, songColumns } from '../components/SongRow';
 
-/** designs/WebArtists: the account's artists; an artist page lists its songs in library order. */
+/**
+ * designs/WebArtists: the account's artists; an artist page lists its songs in
+ * library order. Phones (designs/Artists, Artist): the list on /artists, the
+ * artist alone on /artists/:id.
+ */
 export default function Artists() {
+  const narrow = useNarrow();
+  const { id } = useParams();
+  if (!narrow) return <WideArtists />;
+  return id ? <PhoneArtist id={id} /> : <PhoneArtistList />;
+}
+
+function WideArtists() {
   const t = useT();
   const navigate = useNavigate();
   const dialogs = useDialogs();
@@ -69,11 +84,7 @@ export default function Artists() {
         {selected && (
           <section aria-labelledby="art-name" style={{ flex: '999 1 560px', minWidth: 0 }}>
             <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 20 }}>
-              <span aria-hidden="true" className="vinyl" style={{ position: 'relative', width: 116, height: 116, flex: 'none', boxShadow: '0 18px 30px -14px rgba(0,0,0,.85)' }}>
-                <span style={{ position: 'absolute', width: 56, height: 56, borderRadius: '50%', background: 'var(--sand)', color: 'var(--ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-display)', fontStretch: '125%', fontWeight: 800, fontSize: 24, zIndex: 1 }}>
-                  {selected.name.charAt(0).toUpperCase()}
-                </span>
-              </span>
+              <ArtistRecord name={selected.name} />
               <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <div className="kicker">{t('artists.kicker')}</div>
                 <h2 id="art-name" style={{ margin: '6px 0 0', fontFamily: 'var(--font-display)', fontStretch: '112%', fontWeight: 800, fontSize: 34, letterSpacing: '-0.02em', lineHeight: 1.1, overflowWrap: 'anywhere' }}>
@@ -108,7 +119,7 @@ export default function Artists() {
               <EmptyState title={t('artists.noSongs')} action={<Link to="/songs" className="btn btn-secondary">{t('nav.songs')}</Link>} />
             ) : (
               <div className="table-scroll" style={{ marginTop: 18 }}>
-                <div style={{ minWidth: 560, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="song-table" style={{ '--table-min': '560px' } as React.CSSProperties}>
                   <div aria-hidden="true" className="grid-head" style={{ gridTemplateColumns: songColumns(false, false) }}>
                     <span className="th">{t('songs.colTitle')}</span>
                     <span className="th">{t('songs.colStatus')}</span>
@@ -138,6 +149,144 @@ function headerActions(artistId: string | undefined) {
     <>
       <SyncControl spec={{ scope: 'library' }} />
       <AddSongsButton artistId={artistId} />
+    </>
+  );
+}
+
+/** The artist's record: a vinyl with the initial on the label. */
+function ArtistRecord({ name, size = 116 }: { name: string; size?: number }) {
+  return (
+    <span aria-hidden="true" className="vinyl" style={{ position: 'relative', width: size, height: size, flex: 'none', boxShadow: '0 18px 30px -14px rgba(0,0,0,.85)' }}>
+      <span style={{ position: 'absolute', width: size * 0.48, height: size * 0.48, borderRadius: '50%', background: 'var(--sand)', color: 'var(--ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-display)', fontStretch: '125%', fontWeight: 800, fontSize: size * 0.2, zIndex: 1 }}>
+        {name.charAt(0).toUpperCase()}
+      </span>
+    </span>
+  );
+}
+
+/** designs/Artists: every artist, filtered by the smart search ("beatles" finds The Beatles). */
+function PhoneArtistList() {
+  const t = useT();
+  const s = useCatalog();
+  const artists = useCatalogSelect((st) => artistsByName(st));
+  const counts = useCatalogSelect((st) => songCountByArtist(st));
+  const [query, setQuery] = useState('');
+  const shown = useMemo<Artist[]>(() => {
+    if (!query.trim()) return artists;
+    return searchCatalog(s, query, { perKind: artists.length }).artist.map((h) => s.artists.get(h.id)).filter((a): a is Artist => !!a);
+  }, [s, query, artists]);
+
+  return (
+    <>
+      <PageHeader className="songs-head" title={t('artists.title')} sub={t('count.artists', { n: artists.length })} actions={<AddSongsButton round />} />
+      {artists.length === 0 ? (
+        <EmptyState icon="artist" title={t('artists.empty')} body={t('artists.emptyBody')} />
+      ) : (
+        <>
+          <div className="songs-tools">
+            <SearchField label={t('common.search')} placeholder={t('artists.searchPlaceholder')} value={query} onChange={setQuery} maxWidth={9999} />
+            <div className="songs-sync">
+              <SyncControl spec={{ scope: 'library' }} />
+            </div>
+          </div>
+          {shown.length === 0 ? (
+            <EmptyState title={t('state.noResults', { query })} />
+          ) : (
+            <ul aria-label={t('artists.title')} className="artist-list">
+              {shown.map((a) => (
+                <li key={a.id}>
+                  <Link to={`/artists/${a.id}`} className="artist-row">
+                    <span aria-hidden="true" className="artist-initial">
+                      {a.name.charAt(0).toUpperCase()}
+                    </span>
+                    <span className="artist-text">
+                      <span className="ellipsis artist-name">{a.name}</span>
+                      <span className="artist-count">{t('count.songs', { n: counts.get(a.id) ?? 0 })}</span>
+                    </span>
+                    <Icon name="chevronRight" size={20} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** designs/Artist: the shared details header, Play and Shuffle, the songs. */
+function PhoneArtist({ id }: { id: string }) {
+  const t = useT();
+  const dialogs = useDialogs();
+  const s = useCatalog();
+  const nowPlaying = useCurrentTrackId();
+  const shuffle = usePlayerValue((p) => p.shuffle);
+  const artist = s.artists.get(id);
+  const songs = useCatalogSelect((st) => artistTracks(st, id), [id]);
+  const [menu, setMenu] = useState(false);
+  const menuBtn = useRef<HTMLButtonElement>(null);
+
+  if (!artist) {
+    return <EmptyState icon="artist" title={t('artists.empty')} action={<Link to="/artists" className="btn btn-secondary">{t('artists.title')}</Link>} />;
+  }
+  const ids = songs.map((x) => x.id);
+  const play = (start: string | null) => void player.playList(ids, start, { kind: 'artist', id: artist.id, label: artist.name });
+  const close = () => setMenu(false);
+
+  return (
+    <>
+      <CollectionHeader
+        crumbs={[]}
+        back="/artists"
+        art={<ArtistRecord name={artist.name} size={150} />}
+        kicker={t('artists.kicker')}
+        title={artist.name}
+        meta={<span>{t('artists.order', { count: t('count.songs', { n: songs.length }) })}</span>}
+        add={<AddSongsButton round artistId={artist.id} />}
+        menu={
+          <>
+            <button ref={menuBtn} type="button" className="round-btn" aria-haspopup="menu" aria-expanded={menu} aria-label={t('artists.options')} onClick={() => setMenu((m) => !m)} style={menu ? { background: 'var(--well)' } : undefined}>
+              <Icon name="more" />
+            </button>
+            {menu && (
+              <Menu anchor={menuBtn} onClose={close} label={t('artists.options')} width={280}>
+                <MenuItem icon="pencil" label={t('common.rename')} onSelect={() => (close(), dialogs.open({ kind: 'renameArtist', id: artist.id }))} />
+                <MenuDivider />
+                <MenuItem
+                  icon="trash"
+                  label={t('common.delete')}
+                  sub={songs.length > 0 ? t('artists.deleteHint') : undefined}
+                  danger
+                  disabled={songs.length > 0}
+                  onSelect={() => (close(), dialogs.open({ kind: 'deleteArtist', id: artist.id }))}
+                />
+              </Menu>
+            )}
+          </>
+        }
+      />
+      <div className="coll-ctrls">
+        <button type="button" className="btn btn-primary" disabled={songs.length === 0} onClick={() => play(null)}>
+          <Icon name="play" size={18} />
+          {t('common.play')}
+        </button>
+        <button type="button" className={'round-btn' + (shuffle ? ' toggle-on' : '')} aria-label={t('player.shuffle')} aria-pressed={shuffle} data-tip={tipFor('shuffle', t)} onClick={() => player.setShuffle(!shuffle)}>
+          <Icon name="shuffle" size={20} />
+        </button>
+      </div>
+      {songs.length === 0 ? (
+        <EmptyState title={t('artists.noSongs')} action={<Link to="/songs" className="btn btn-secondary">{t('nav.songs')}</Link>} />
+      ) : (
+        <div className="song-table" style={{ marginTop: 22 }}>
+          <IncrementalList
+            items={songs}
+            getId={(x) => x.id}
+            label={t('artists.songsBy', { name: artist.name })}
+            render={(x) => <SongRow track={x} playing={x.id === nowPlaying} onPlay={() => play(x.id)} ctx={{ showArtist: false }} />}
+          />
+        </div>
+      )}
     </>
   );
 }

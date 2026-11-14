@@ -17,6 +17,15 @@ const paths: Record<string, ReactNode> = {
       <path d="m14.6 6.4 3.8-1 3.7 13.6-3.8 1z" />
     </>
   ),
+  /** The Library tab on phones (designs/TabBar). */
+  grid: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
   /** A 2×2 grid of song sleeves. */
   playlist: (
     <>
@@ -115,6 +124,14 @@ const paths: Record<string, ReactNode> = {
   ),
   close: <path d="M18 6 6 18M6 6l12 12" />,
   check: <path d="M20 6 9 17l-5-5" />,
+  sort: (
+    <>
+      <path d="M7 4v16" />
+      <path d="m3 8 4-4 4 4" />
+      <path d="M17 20V4" />
+      <path d="m13 16 4 4 4-4" />
+    </>
+  ),
   alert: (
     <>
       <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />

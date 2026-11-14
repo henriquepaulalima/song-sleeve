@@ -4,7 +4,7 @@ import { formatClock, songStatus, sourceHref, type PlayerState, type QueueSource
 import { useCatalog, usePlayer } from '../app/hooks';
 import { useT } from '../app/i18n';
 import { player } from '../app/services';
-import { tipFor } from '../app/shortcuts';
+import { tipFor, useFullPlayerState } from '../app/shortcuts';
 import { Icon, type IconName } from './Icon';
 import { SongMenuButton, statusView } from './SongRow';
 
@@ -61,6 +61,7 @@ export function SeekBar({ state, big }: { state: PlayerState; big?: boolean }) {
 export function PlayerBar() {
   const t = useT();
   const s = usePlayer();
+  const full = useFullPlayerState();
   const empty = s.status === 'empty';
   const loading = s.status === 'loading';
   const playing = s.status === 'playing';
@@ -77,11 +78,11 @@ export function PlayerBar() {
     <div className="pbar">
       {/* The cover and title open the full player; the artist opens the artist page. */}
       <div className="pbar-now">
-        <Link to="/playing" className="pbar-sleeve" style={{ color: empty ? 'var(--disabled-fg)' : 'var(--sand)' }} aria-label={t('player.open', { name: title })}>
+        <Link to="/playing" state={full} className="pbar-sleeve" style={{ color: empty ? 'var(--disabled-fg)' : 'var(--sand)' }} aria-label={t('player.open', { name: title })}>
           <Icon name="note" />
         </Link>
         <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-          <Link to="/playing" className="ellipsis pbar-title" tabIndex={-1} aria-hidden="true">
+          <Link to="/playing" state={full} className="ellipsis pbar-title" tabIndex={-1} aria-hidden="true">
             {title}
           </Link>
           {artistId ? (
@@ -148,7 +149,7 @@ export function PlayerBar() {
             <SongMenuButton track={track} ctx={{}} statusLabel={status.label} statusKind={status.kind} />
           </span>
         )}
-        <Link to="/playing" className="icon-btn pbar-expand" aria-label={t('player.openFull')} data-tip={tipFor('fullPlayer', t, t('player.openFull'))} data-tip-align="end">
+        <Link to="/playing" state={full} className="icon-btn pbar-expand" aria-label={t('player.openFull')} data-tip={tipFor('fullPlayer', t, t('player.openFull'))} data-tip-align="end">
           <Icon name="expand" size={18} />
         </Link>
       </div>

@@ -1,6 +1,7 @@
-import { StrictMode, type ComponentType, type ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router';
-import { useShortcuts } from './shortcuts';
+import { StrictMode, useEffect, type ComponentType, type ReactNode } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { setBaseBack } from './back';
+import { backgroundOf, useShortcuts } from './shortcuts';
 import '../styles/app.css';
 import { DialogProvider } from './dialogs';
 import { useSignal } from './hooks';
@@ -64,11 +65,77 @@ function PublicOnly({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+const TABS = ['/home', '/library', '/songs', '/artists', '/profile'];
+
+/** The parent of a page with a back button, for when there's no history to go back to. */
+function parentOf(pathname: string): string | null {
+  if (pathname.startsWith('/playlists/') || pathname.startsWith('/groups/')) return '/library';
+  if (pathname.startsWith('/artists/')) return '/artists';
+  if (pathname === '/settings') return '/profile';
+  return null;
+}
+
+/**
+ * Android back with nothing open (app/back.ts): a page with a back button does what
+ * that button does; another tab goes to Home; Home (or a public page with no
+ * history) lets the phone move the app to the background.
+ */
+function useBaseBack(pathname: string) {
+  const navigate = useNavigate();
+  useEffect(
+    () =>
+      setBaseBack(() => {
+        const canGoBack = !!(window.history.state as { idx?: number } | null)?.idx;
+        const parent = parentOf(pathname);
+        if (parent) {
+          if (canGoBack) navigate(-1);
+          else navigate(parent, { replace: true });
+          return true;
+        }
+        if (TABS.includes(pathname)) {
+          if (pathname === '/home') return false;
+          navigate('/home');
+          return true;
+        }
+        if (canGoBack) {
+          navigate(-1);
+          return true;
+        }
+        return false;
+      }),
+    [navigate, pathname],
+  );
+}
+
+/** The full player over the page; the page underneath handles sign-in (RequireAuth). */
+function FullPlayerLayer() {
+  const { status, me } = useSession();
+  if (status !== 'signedIn' || !me || me.terms_outdated) return null;
+  return (
+    <div className="full-layer">
+      <Playing />
+    </div>
+  );
+}
+
 function App({ extraRoutes, start }: { extraRoutes?: ReactNode; start?: ReactNode }) {
   const update = useSignal(updateRequired);
+  const location = useLocation();
+  // The full player is a layer over the page it was opened from (Home when opened
+  // directly), so dragging it down shows that page, scrolled where it was.
+  const full = location.pathname === '/playing';
+  const under = full ? (backgroundOf(location) ?? { ...location, pathname: '/home', state: null }) : location;
+  useBaseBack(under.pathname);
+  useEffect(() => {
+    if (!full) return;
+    const root = document.documentElement;
+    root.classList.add('full-open');
+    return () => root.classList.remove('full-open');
+  }, [full]);
   return (
     <>
-      <Routes>
+      <div inert={full} style={{ display: 'contents' }}>
+      <Routes location={under}>
         <Route path="/" element={<PublicOnly>{start ?? <Start />}</PublicOnly>} />
         <Route path="/login" element={<PublicOnly><Auth mode="login" /></PublicOnly>} />
         <Route path="/register" element={<PublicOnly><Auth mode="register" /></PublicOnly>} />
@@ -78,7 +145,6 @@ function App({ extraRoutes, start }: { extraRoutes?: ReactNode; start?: ReactNod
         <Route path="/coming-soon" element={<ComingSoon />} />
         <Route path="/legal/terms" element={<Legal doc="terms" />} />
         <Route path="/legal/privacy" element={<Legal doc="privacy" />} />
-        <Route path="/playing" element={<RequireAuth><Playing /></RequireAuth>} />
         <Route element={<RequireAuth><AppShell /></RequireAuth>}>
           <Route path="/home" element={<Home />} />
           <Route path="/library" element={<Library />} />
@@ -92,6 +158,8 @@ function App({ extraRoutes, start }: { extraRoutes?: ReactNode; start?: ReactNod
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
+      </div>
+      {full && <FullPlayerLayer />}
       {update && (platform.UpdateRequired ? <platform.UpdateRequired /> : <UpdateRequired />)}
     </>
   );

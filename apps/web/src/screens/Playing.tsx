@@ -1,15 +1,20 @@
+import { useCallback, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatBytes, sourceHref } from '@song-sleeve/core';
-import { useCatalog, usePlayer } from '../app/hooks';
+import { useCatalog, useNarrow, usePlayer } from '../app/hooks';
 import { useI18n } from '../app/i18n';
 import { player } from '../app/services';
+import { useBackLayer } from '../app/back';
 import { closeFull, tipFor } from '../app/shortcuts';
 import { Icon } from '../components/Icon';
 import { SeekBar } from '../components/PlayerBar';
 import { SongMenuButton, statusView } from '../components/SongRow';
 import { songStatus } from '@song-sleeve/core';
 
-/** designs/WebPlaying: the full player. Navigating never reloads the media (§8.4). */
+/**
+ * designs/WebPlaying (designs/Playing on phones, one screen tall): the full
+ * player. Navigating never reloads the media (§8.4).
+ */
 export default function Playing() {
   const { t, locale } = useI18n();
   const navigate = useNavigate();
@@ -22,10 +27,17 @@ export default function Playing() {
   const track = cur ? cat.tracks.get(cur.id) : undefined;
   const artistId = track?.artist_id;
   const lp = s.loadProgress;
+  const close = useCallback(() => closeFull(navigate), [navigate]);
+  const page = useDragToClose(close);
+  useBackLayer(close);
   return (
-    <div className="player-page">
-      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-        <span style={{ width: 48 }} />
+    <div ref={page} className="player-page">
+      <div aria-hidden="true" className="player-grab only-narrow" />
+      <header className="player-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+        <span className="only-wide" style={{ width: 48 }} />
+        <button type="button" className="round-btn player-collapse" aria-label={t('playing.close')} onClick={() => closeFull(navigate)}>
+          <Icon name="chevronDown" size={22} />
+        </button>
         <div style={{ textAlign: 'center', minWidth: 0 }}>
           <div className="kicker" style={{ color: 'var(--muted-2)' }}>
             {t('playing.from')}
@@ -45,12 +57,12 @@ export default function Playing() {
         )}
       </header>
 
-      <div style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '40px 72px', marginTop: 28 }}>
+      <div className="player-body" style={{ flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '40px 72px', marginTop: 28 }}>
         <div role="img" aria-label={t('playing.cover')} className="cover" style={{ color: empty ? 'var(--disabled-fg)' : 'var(--sand)' }}>
           <Icon name="note" size={96} strokeWidth={1.5} />
         </div>
-        <div style={{ flex: '0 1 460px', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}>
-          <h1 className="page-title" style={{ fontSize: 44, overflowWrap: 'anywhere' }}>
+        <div className="player-info" style={{ flex: '0 1 460px', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}>
+          <h1 className="page-title player-title" style={{ fontSize: 44, overflowWrap: 'anywhere' }}>
             {cur?.name ?? t('player.nothing')}
           </h1>
           {cur && cur.artist && artistId && (
@@ -75,7 +87,7 @@ export default function Playing() {
               {t(s.error === 'unsupported_codec' ? 'player.codecMissing' : 'player.error')}
             </p>
           )}
-          <div style={{ marginTop: 26 }}>
+          <div className="player-seek" style={{ marginTop: 26 }}>
             {loading ? (
               <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div aria-hidden="true" style={{ height: 8, borderRadius: 8, background: 'var(--track)', overflow: 'hidden' }}>
@@ -114,6 +126,7 @@ export default function Playing() {
               {playing ? <Icon name="pause" size={36} /> : <Icon name="play" size={36} />}
             </button>
           </div>
+
         </div>
       </div>
       <button type="button" className="icon-btn pbar-expand player-min" aria-label={t('playing.close')} data-tip={tipFor('closeFull', t, t('playing.close'))} data-tip-align="end" onClick={() => closeFull(navigate)}>
@@ -121,4 +134,66 @@ export default function Playing() {
       </button>
     </div>
   );
+}
+
+/**
+ * Phones: dragging the header or the cover down moves the player with the finger;
+ * released past a quarter of the screen, or flicked down, it slides out and
+ * closes, otherwise it springs back. Reduced motion: no animation.
+ */
+function useDragToClose(onClose: () => void) {
+  const narrow = useNarrow();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !narrow) return;
+    const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let drag: { id: number; y: number; t: number } | null = null;
+    let dy = 0;
+    let timer = 0;
+    const settle = (style: string, transform: string) => {
+      el.style.transition = reduce() ? 'none' : style;
+      el.style.transform = transform;
+    };
+    const down = (e: PointerEvent) => {
+      const target = e.target as Element;
+      if (drag || !target.closest('.player-grab, .player-head, .cover') || target.closest('button, a, input, [role="slider"]')) return;
+      drag = { id: e.pointerId, y: e.clientY, t: e.timeStamp };
+      dy = 0;
+      el.setPointerCapture(e.pointerId);
+      el.style.transition = 'none';
+    };
+    const move = (e: PointerEvent) => {
+      if (drag?.id !== e.pointerId) return;
+      dy = Math.max(0, e.clientY - drag.y);
+      el.style.transform = dy ? `translateY(${dy}px)` : '';
+    };
+    const up = (e: PointerEvent) => {
+      if (drag?.id !== e.pointerId) return;
+      const speed = dy / Math.max(1, e.timeStamp - drag.t);
+      drag = null;
+      const h = window.innerHeight;
+      if (e.type === 'pointerup' && (dy > h * 0.25 || (speed > 0.6 && dy > 40))) {
+        if (reduce()) return onClose();
+        settle('transform .2s ease-in', `translateY(${h}px)`);
+        timer = window.setTimeout(onClose, 200);
+      } else {
+        settle('transform .25s cubic-bezier(.2,.8,.2,1)', '');
+      }
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    return () => {
+      window.clearTimeout(timer);
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.style.transform = '';
+      el.style.transition = '';
+    };
+  }, [narrow, onClose]);
+  return ref;
 }

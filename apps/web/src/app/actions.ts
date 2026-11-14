@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import type { Group, Playlist, Preferences, Track } from '@song-sleeve/core';
+import type { Group, ListSort, Playlist, Preferences, Track } from '@song-sleeve/core';
 import { useT } from './i18n';
 import { api, catalog, markDeletedHere } from './services';
 import { useToasts } from './toasts';
@@ -60,16 +60,20 @@ export function useActions() {
         if (r) catalog.upsertTrack(r.track);
         return !!r;
       },
+      // Moves read the current revision: Reorder's Save sends several in a row,
+      // each one after the previous was accepted.
       async movePlaylistSong(playlist: Playlist, trackId: string, afterId: string | null, beforeId: string | null) {
+        const cur = catalog.getState().playlists.get(playlist.id) ?? playlist;
         const r = await run(() =>
-          api.mutate<{ playlist: Playlist }>('PUT', `/me/playlists/${playlist.id}/songs/order`, { item_id: trackId, after_id: afterId, before_id: beforeId, expected_revision: playlist.revision }),
+          api.mutate<{ playlist: Playlist }>('PUT', `/me/playlists/${playlist.id}/songs/order`, { item_id: trackId, after_id: afterId, before_id: beforeId, expected_revision: cur.revision }),
         );
         if (r) catalog.upsertPlaylist(r.playlist);
         return !!r;
       },
       async moveGroupPlaylist(group: Group, playlistId: string, afterId: string | null, beforeId: string | null) {
+        const cur = catalog.getState().groups.get(group.id) ?? group;
         const r = await run(() =>
-          api.mutate<{ group: Group }>('PUT', `/me/groups/${group.id}/playlists/order`, { item_id: playlistId, after_id: afterId, before_id: beforeId, expected_revision: group.revision }),
+          api.mutate<{ group: Group }>('PUT', `/me/groups/${group.id}/playlists/order`, { item_id: playlistId, after_id: afterId, before_id: beforeId, expected_revision: cur.revision }),
         );
         if (r) catalog.upsertGroup(r.group);
         return !!r;
@@ -77,6 +81,17 @@ export function useActions() {
       async setPreferences(p: Omit<Preferences, 'revision'>, current: Preferences) {
         const r = await run(() => api.mutate<{ preferences: Preferences }>('PUT', '/me/preferences/library-view', { ...p, expected_revision: current.revision }));
         if (r) catalog.setPreferences(r.preferences);
+      },
+      /** How Songs is shown, on every device; the library order stays. */
+      async setSongsSort(sort: ListSort, current: Preferences) {
+        const { songs, playlists, groups } = current;
+        const r = await run(() => api.mutate<{ preferences: Preferences }>('PUT', '/me/preferences/library-view', { songs, playlists, groups, songs_sort: sort, expected_revision: current.revision }));
+        if (r) catalog.setPreferences(r.preferences);
+      },
+      /** How a playlist is shown, on every device; its order stays. */
+      async setPlaylistSort(playlist: Playlist, sort: ListSort) {
+        const r = await run(() => api.mutate<{ playlist: Playlist }>('PATCH', `/me/playlists/${playlist.id}`, { sort, expected_revision: playlist.revision }));
+        if (r) catalog.upsertPlaylist(r.playlist);
       },
       t,
     }),

@@ -4,6 +4,7 @@
  */
 import { en } from './en';
 import { ptBR } from './pt-BR';
+import { phone } from './phone';
 
 export type { Locale } from '../api/types';
 import type { Locale } from '../api/types';
@@ -20,8 +21,17 @@ export type Params = Record<string, string | number>;
 
 const catalogs: Record<Locale, Messages> = { en, 'pt-BR': ptBR };
 
+/** Which device the wording is for: the Android app calls setDevice('phone') at startup. */
+let device: 'computer' | 'phone' = 'computer';
+export function setDevice(d: 'computer' | 'phone') {
+  device = d;
+}
+export function currentDevice(): 'computer' | 'phone' {
+  return device;
+}
+
 export function translate(locale: Locale, key: MessageKey, params: Params = {}): string {
-  const msg = catalogs[locale][key] ?? en[key] ?? key;
+  const msg = (device === 'phone' ? phone[locale][key] : undefined) ?? catalogs[locale][key] ?? en[key] ?? key;
   let s: string;
   if (typeof msg === 'string') s = msg;
   else {

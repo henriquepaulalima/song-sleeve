@@ -1,12 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
-import { libraryOrder, searchCatalog, type MessageKey, type Range, type SearchHit, type SearchKind } from '@song-sleeve/core';
+import { librarySongs, searchCatalog, type MessageKey, type Range, type SearchHit, type SearchKind } from '@song-sleeve/core';
 import { useCatalog, useSignal } from '../app/hooks';
 import { useT } from '../app/i18n';
 import { searchOpen } from '../app/search';
 import { catalog, player } from '../app/services';
 import { Icon, type IconName } from './Icon';
+import { useBackLayer } from '../app/back';
 
 type Tab = 'all' | SearchKind;
 const TABS: Tab[] = ['all', 'song', 'artist', 'playlist', 'group'];
@@ -41,6 +42,7 @@ function Highlight({ text, ranges }: { text: string; ranges?: Range[] }) {
  * opens. A song plays at once and Songs scrolls to it.
  */
 function SearchPalette({ onClose }: { onClose: () => void }) {
+  useBackLayer(onClose);
   const t = useT();
   const navigate = useNavigate();
   const s = useCatalog();
@@ -82,7 +84,7 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
     onClose();
     if (hit.kind === 'song') {
       // Plays from the library order, like starting it from Songs, and shows it there.
-      const ids = libraryOrder(catalog.getState()).map((x) => x.id);
+      const ids = librarySongs(catalog.getState()).map((x) => x.id);
       void player.playList(ids, hit.id, { kind: 'songs', label: t('source.library') });
       navigate(`/songs?focus=${encodeURIComponent(hit.id)}`);
     } else navigate(`/${hit.kind}s/${hit.id}`);

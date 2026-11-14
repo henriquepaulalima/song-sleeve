@@ -5,6 +5,7 @@ import { LOCALES, checkPassword, type Locale } from '@song-sleeve/core';
 import { useI18n, useT } from '../app/i18n';
 import { Icon, type IconName } from './Icon';
 import { Select } from './Select';
+import { useBackLayer } from '../app/back';
 
 export function Brand({ to, onSurface }: { to?: string; onSurface?: boolean }) {
   const inner = (
@@ -125,6 +126,7 @@ export function Dialog({
   const t = useT();
   const ref = useRef<HTMLElement>(null);
   const titleId = useId();
+  useBackLayer(onClose);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const el = ref.current;
@@ -189,7 +191,7 @@ export function Dialog({
   );
 }
 
-export function SearchField({ label, placeholder, value, onChange, maxWidth = 420 }: { label: string; placeholder: string; value: string; onChange: (v: string) => void; maxWidth?: number }) {
+export function SearchField({ label, placeholder, value, onChange, maxWidth = 420, disabled }: { label: string; placeholder: string; value: string; onChange: (v: string) => void; maxWidth?: number; disabled?: boolean }) {
   const id = useId();
   return (
     <div className="search" style={{ maxWidth }}>
@@ -197,7 +199,7 @@ export function SearchField({ label, placeholder, value, onChange, maxWidth = 42
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
-      <input id={id} type="search" placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      <input id={id} type="search" placeholder={placeholder} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }

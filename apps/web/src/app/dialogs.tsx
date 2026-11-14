@@ -6,15 +6,20 @@ export type DialogSpec =
   | { kind: 'editSong'; trackId: string }
   | { kind: 'replaceAudio'; trackId: string }
   | { kind: 'deleteSong'; trackId: string }
-  /** With addTrackId, the new playlist gets that song and the user stays where they are. */
-  | { kind: 'createPlaylist'; addTrackId?: string }
-  | { kind: 'createGroup' }
+  /**
+   * With addTrackId, the new playlist gets that song and the user stays where they are.
+   * returnTo: opened from Add playlists; back to that picker afterwards, the new playlist ticked.
+   */
+  | { kind: 'createPlaylist'; addTrackId?: string; returnTo?: PickerReturn }
+  /** From Add to groups: back to that picker afterwards, the new group ticked. */
+  | { kind: 'createGroup'; returnTo?: PickerReturn }
   | { kind: 'renamePlaylist'; id: string }
   | { kind: 'renameGroup'; id: string }
   | { kind: 'renameArtist'; id: string }
   | { kind: 'addSongsToPlaylist'; playlistId: string }
-  | { kind: 'addPlaylistsToGroup'; groupId: string }
-  | { kind: 'addToGroups'; playlistId: string }
+  /** picked: what was ticked before New playlist / New group opened (it comes back ticked). */
+  | { kind: 'addPlaylistsToGroup'; groupId: string; picked?: string[] }
+  | { kind: 'addToGroups'; playlistId: string; picked?: string[] }
   | { kind: 'deletePlaylist'; id: string; fromGroupId?: string }
   | { kind: 'deleteGroup'; id: string }
   | { kind: 'deleteArtist'; id: string }
@@ -24,6 +29,9 @@ export type DialogSpec =
   /** Sync a library, playlist or group to the cloud (installed apps). */
   | { kind: 'syncScope'; scope: 'library' }
   | { kind: 'syncScope'; scope: 'playlist' | 'group'; id: string };
+
+/** The picker a create dialog goes back to. */
+export type PickerReturn = { kind: 'addToGroups'; playlistId: string; picked: string[] } | { kind: 'addPlaylistsToGroup'; groupId: string; picked: string[] };
 
 interface Dialogs {
   open: (d: DialogSpec) => void;

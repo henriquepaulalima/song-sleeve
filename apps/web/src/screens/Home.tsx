@@ -1,15 +1,19 @@
 import { Link } from 'react-router';
-import { formatLength, groupPlaylists, libraryOrder, newestFirst, playlistTracks, totalDurationMs } from '@song-sleeve/core';
+import { formatLength, groupPlaylists, librarySongs, newestFirst, playlistTracks, totalDurationMs } from '@song-sleeve/core';
 import { useDialogs } from '../app/dialogs';
 import { useCatalogSelect, useCurrentTrackId, useIsPlaying } from '../app/hooks';
 import { useI18n } from '../app/i18n';
 import { player } from '../app/services';
-import { EmptyState } from '../components/common';
+import { Brand, EmptyState } from '../components/common';
 import { Icon } from '../components/Icon';
 import { GroupStack, PlaylistStack, SongSleeve } from '../components/Sleeves';
+import { AddSongsButton } from '../components/PageHeader';
 import { WithContextMenu } from '../components/CollectionMenus';
 
-/** designs/WebHome: one-row previews, newest first by creation time (D-36). */
+/**
+ * designs/WebHome (wide) and designs/Home (phones): previews newest first by
+ * creation time (D-36), one row on wide screens and side-scrolling rails on phones.
+ */
 export default function Home() {
   const { t, locale } = useI18n();
   const dialogs = useDialogs();
@@ -27,7 +31,7 @@ export default function Home() {
       return { p, count: tracks.length, meta: `${t('count.songs', { n: tracks.length })} · ${formatLength(locale, totalDurationMs(tracks))}` };
     });
     const artists = s.artists;
-    const order = libraryOrder(s).map((x) => x.id);
+    const order = librarySongs(s).map((x) => x.id);
     return { songs, groups, playlists, artists, order, total: s.tracks.size };
   }, [t, locale]);
 
@@ -40,12 +44,16 @@ export default function Home() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 36 }}>
-      <header className="page-head">
-        <div>
+      <header className="page-head home-head">
+        <div className="home-titles">
           <h1 className="page-title">{t('home.title')}</h1>
           <p className="page-sub">{t('home.subtitle')}</p>
         </div>
-        {addBtn}
+        <span className="only-narrow">
+          <Brand />
+        </span>
+        <span className="wide-contents">{addBtn}</span>
+        <AddSongsButton round />
       </header>
 
       {data.total === 0 ? (
@@ -53,7 +61,7 @@ export default function Home() {
       ) : (
         <section aria-labelledby="h-songs">
           <SectionHead id="h-songs" title={t('home.songs')} note={t('home.newestFirst')} to="/library?show=songs" seeAllLabel={t('home.seeAllSongs')} />
-          <div className="row1" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+          <div className="row1 rail rail-songs" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
             {data.songs.map((s) => {
               const artist = s.artist_id ? data.artists.get(s.artist_id)?.name : null;
               const play = () => void player.playList(data.order, s.id, { kind: 'home', label: t('nav.home') });
@@ -64,14 +72,14 @@ export default function Home() {
                   type="button"
                   onContextMenu={onContextMenu}
                   onClick={() => (s.id === nowPlaying ? void player.toggle() : play())}
-                  style={{ display: 'flex', flexDirection: 'column', gap: 10, color: 'var(--white)', background: 'none', border: 0, padding: 0, textAlign: 'left', cursor: 'pointer', borderRadius: 14, minWidth: 0, font: 'inherit' }}
+                  className="home-song"
                 >
-                  <SongSleeve current={s.id === nowPlaying} playing={isPlaying} />
-                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minHeight: 40, minWidth: 0 }}>
-                    <span className="ellipsis" style={{ fontSize: 15, fontWeight: 600 }}>
-                      {s.name}
-                    </span>
-                    <span className="ellipsis" style={{ fontSize: 13, color: 'var(--muted)' }}>
+                  <SongSleeve current={s.id === nowPlaying} playing={isPlaying}>
+                    {s.device?.local && s.id !== nowPlaying && <span className="sleeve-badge">{t('status.onDevice')}</span>}
+                  </SongSleeve>
+                  <span className="home-song-text">
+                    <span className="ellipsis home-song-name">{s.name}</span>
+                    <span className="ellipsis home-song-artist">
                       {artist ?? t('common.noArtist')}
                     </span>
                   </span>
@@ -89,7 +97,7 @@ export default function Home() {
         {data.groups.length === 0 ? (
           <p style={{ margin: 0, color: 'var(--muted-2)', fontSize: 14 }}>{t('home.noGroups')}</p>
         ) : (
-          <div className="row1" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
+          <div className="row1 rail rail-cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
             {data.groups.map(({ g, meta }) => (
               <WithContextMenu key={g.id} item={{ kind: 'group', group: g }}>
               {(onContextMenu) => (
@@ -114,7 +122,7 @@ export default function Home() {
         {data.playlists.length === 0 ? (
           <p style={{ margin: 0, color: 'var(--muted-2)', fontSize: 14 }}>{t('home.noPlaylists')}</p>
         ) : (
-          <div className="row1" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
+          <div className="row1 rail rail-cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' }}>
             {data.playlists.map(({ p, meta, count }) => (
               <WithContextMenu key={p.id} item={{ kind: 'playlist', playlist: p }}>
               {(onContextMenu) => (

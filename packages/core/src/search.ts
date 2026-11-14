@@ -53,6 +53,11 @@ function foldWithMap(text: string): { folded: string; map: number[] } {
   return { folded, map };
 }
 
+/** Folds text for matching: no accents or case, single spaces (page filters use it too). */
+export function foldText(text: string): string {
+  return fold(text);
+}
+
 function fold(text: string): string {
   return text.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
