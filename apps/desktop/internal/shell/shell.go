@@ -56,8 +56,11 @@ type Config struct {
 	DataDir     string // app-private data: databases, staging, state
 	SleeveRoot  string // the user-visible Song Sleeve folder (~/Song Sleeve)
 	DeviceLabel string
-	Hooks       Hooks
-	Updater     *update.Updater // nil: no updates (tests)
+	// Platform is sent to the server as X-Client-Platform: "desktop" (the
+	// default) or "android" (apps/desktop/mobile).
+	Platform string
+	Hooks    Hooks
+	Updater  *update.Updater // nil: no updates (tests)
 	// FileCredentials keeps the token in a private file instead of the OS
 	// credential store (tests; SONG_SLEEVE_FILE_CREDENTIALS=1).
 	FileCredentials bool
@@ -148,6 +151,9 @@ func New(cfg Config) (*Shell, error) {
 	if cfg.Hooks.Confirm == nil {
 		cfg.Hooks.Confirm = func(string, string) bool { return false }
 	}
+	if cfg.Platform == "" {
+		cfg.Platform = "desktop"
+	}
 	if cfg.DeviceLabel == "" {
 		host, _ := os.Hostname()
 		cfg.DeviceLabel = host
@@ -159,7 +165,7 @@ func New(cfg Config) (*Shell, error) {
 	if cfg.FileCredentials {
 		store = creds.NewFile(cfg.DataDir)
 	}
-	s := &Shell{cfg: cfg, client: api.New(cfg.APIBase, "desktop", cfg.Version), cleanup: api.New(cfg.APIBase, "desktop", cfg.Version), creds: store}
+	s := &Shell{cfg: cfg, client: api.New(cfg.APIBase, cfg.Platform, cfg.Version), cleanup: api.New(cfg.APIBase, cfg.Platform, cfg.Version), creds: store}
 	s.life, s.endLife = context.WithCancel(context.Background())
 	if err := s.loadState(); err != nil {
 		return nil, err

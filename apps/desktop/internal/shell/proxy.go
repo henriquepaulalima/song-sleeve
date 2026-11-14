@@ -163,7 +163,7 @@ func (s *Shell) forward(ctx context.Context, method, path, query string, in http
 			req.Header.Set(h, v)
 		}
 	}
-	req.Header.Set("X-Client-Platform", "desktop")
+	req.Header.Set("X-Client-Platform", s.cfg.Platform)
 	req.Header.Set("X-Client-Version", s.cfg.Version)
 	if t := s.client.Token(); t != "" {
 		req.Header.Set("Authorization", "Bearer "+t)
