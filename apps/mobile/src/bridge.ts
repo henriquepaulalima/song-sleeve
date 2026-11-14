@@ -11,6 +11,11 @@ export type { ShellState } from '@desktop/bridge';
 
 interface CorePlugin {
   start(): Promise<{ port: number; key: string }>;
+  /** The Song Sleeve folder (a SAF tree grant) and where it is. */
+  folderStatus(): Promise<{ granted: boolean; path: string }>;
+  chooseFolder(): Promise<{ granted: boolean; path: string }>;
+  /** The system picker for songs (files, or a folder read recursively): content URIs. */
+  pickFiles(opts: { folder: boolean }): Promise<{ paths: string[] }>;
   addListener(event: 'shell', cb: (e: { name: string; data: string }) => void): Promise<PluginListenerHandle>;
 }
 
@@ -34,6 +39,11 @@ async function coreFetch(path: string, init: RequestInit = {}): Promise<Response
 }
 
 export async function local<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
+  // The system pickers need the activity, so Android picks here, not in the core.
+  if (path === '/pick') {
+    const r = await Core.pickFiles({ folder: !!(body as { folder?: boolean } | undefined)?.folder });
+    return { paths: r.paths.length ? r.paths : null } as T;
+  }
   const res = await coreFetch('/local' + path, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },

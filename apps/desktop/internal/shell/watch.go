@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -24,6 +25,10 @@ var watchDelay = 2 * time.Second
 func (s *Shell) watchFolder(ctx context.Context, a *account) {
 	defer a.done.Done()
 	defer crash.Recover()
+	if strings.HasPrefix(a.songs.Root, "saf:") {
+		// Android: a document tree can't be watched; open and resume check it (§7.13).
+		return
+	}
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		slog.Warn("folder watcher unavailable", "error", err)

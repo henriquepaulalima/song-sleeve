@@ -2,6 +2,8 @@ package shell
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/api"
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/crash"
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/songsdir"
+	"github.com/henriquepaulalima/song-sleeve/desktop/internal/vfs"
 )
 
 // Account deletion on this device (§7.11, R-AUTH-6). Every installed-app login
@@ -118,7 +121,7 @@ func (s *Shell) finishPurges(ctx context.Context) {
 // outside Song Sleeve are never touched (R-LOCAL-4).
 func (s *Shell) removeNamespace(accountID, email string) error {
 	if email != "" {
-		if err := os.RemoveAll(filepath.Join(s.cfg.SleeveRoot, songsdir.AccountFolderName(email))); err != nil {
+		if err := vfs.RemoveAll(filepath.Join(s.cfg.SleeveRoot, songsdir.AccountFolderName(email))); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}

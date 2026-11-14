@@ -392,7 +392,7 @@ func (s *Shell) serveLocal(w http.ResponseWriter, r *http.Request) {
 		if a := s.current(); a != nil {
 			doc.SignedIn = true
 			doc.Me = a.Me()
-			doc.Folder = map[string]string{"root": a.songs.Root, "account": a.songs.AccountDir}
+			doc.Folder = a.folderDoc()
 		}
 		writeJSON(w, 200, doc)
 		return

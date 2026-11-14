@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/accountdb"
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/probe"
+	"github.com/henriquepaulalima/song-sleeve/desktop/internal/vfs"
 	"github.com/henriquepaulalima/song-sleeve/server/pkg/position"
 )
 
@@ -117,16 +117,20 @@ func NormalizeArtist(name string) string {
 // InsideSongSleeve reports whether path is in the Song Sleeve folder, following
 // symlinks so a link can't smuggle a mirror in as a local song.
 func (l *Library) InsideSongSleeve(path string) bool {
-	root, err := filepath.EvalSymlinks(l.songSleeveRoot)
-	if err != nil {
-		root = l.songSleeveRoot
+	return vfs.Within(path, l.songSleeveRoot)
+}
+
+// isURI marks a locator that is a document (Android content:// URI), not a path.
+func isURI(p string) bool { return strings.Contains(p, "://") }
+
+// fileName is a locator's file name: a path's base, or a document's display name.
+func fileName(p string) string {
+	if isURI(p) {
+		if st, err := vfs.Stat(p); err == nil {
+			return st.Name()
+		}
 	}
-	p, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		p = path
-	}
-	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return filepath.Base(p)
 }
 
 // Analyze reads the given files and folders (recursively) for the review list.
@@ -134,32 +138,12 @@ func (l *Library) InsideSongSleeve(path string) bool {
 func (l *Library) Analyze(ctx context.Context, paths []string) (candidates []Candidate, skipped []string, err error) {
 	var files []string
 	for _, p := range paths {
-		st, err := os.Stat(p)
-		if err != nil {
+		if _, err := vfs.Stat(p); err != nil {
 			skipped = append(skipped, p)
 			continue
 		}
-		if !st.IsDir() {
-			files = append(files, p)
-			continue
-		}
-		_ = filepath.WalkDir(p, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				if path != p && strings.HasPrefix(d.Name(), ".") {
-					return filepath.SkipDir
-				}
-				if l.InsideSongSleeve(path) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if d.Type().IsRegular() {
-				files = append(files, path)
-			}
-			return nil
+		vfs.WalkFiles(p, l.InsideSongSleeve, func(name string, _ fs.FileInfo) {
+			files = append(files, name)
 		})
 	}
 	for _, f := range files {
@@ -167,7 +151,7 @@ func (l *Library) Analyze(ctx context.Context, paths []string) (candidates []Can
 			return nil, nil, ctx.Err()
 		}
 		c := l.analyzeFile(f)
-		notAudio := c.Problem == "invalid_audio_metadata" && !audioExt[strings.ToLower(filepath.Ext(f))]
+		notAudio := c.Problem == "invalid_audio_metadata" && !audioExt[strings.ToLower(filepath.Ext(fileName(f)))]
 		if c.Problem == "unsupported_format" || c.Problem == "unreadable" || notAudio {
 			skipped = append(skipped, f)
 			continue
@@ -182,9 +166,12 @@ func (l *Library) Analyze(ctx context.Context, paths []string) (candidates []Can
 var audioExt = map[string]bool{".mp3": true, ".m4a": true, ".aac": true, ".mp4": true, ".flac": true, ".wav": true, ".wave": true}
 
 func (l *Library) analyzeFile(path string) Candidate {
-	abs, _ := filepath.Abs(path)
+	abs := path
+	if !isURI(path) {
+		abs, _ = filepath.Abs(path)
+	}
 	c := Candidate{Path: abs}
-	base := filepath.Base(abs)
+	base := fileName(abs)
 	c.Name = strings.TrimSuffix(base, filepath.Ext(base))
 	if l.InsideSongSleeve(abs) {
 		c.Problem = ErrInSongSleeveFolder.Error()
@@ -267,7 +254,7 @@ func (l *Library) Import(ctx context.Context, items []ImportItem, playlistIDs []
 			if err != nil {
 				return err
 			}
-			st, err := os.Stat(it.Path)
+			st, err := vfs.Stat(it.Path)
 			if err != nil {
 				return err
 			}
@@ -458,7 +445,7 @@ func (l *Library) Relink(ctx context.Context, id, path string) (*Song, *Candidat
 	if c.SHA256 != s.SHA256 || c.ByteSize != s.ByteSize {
 		return nil, &c, ErrDifferentFile
 	}
-	st, err := os.Stat(c.Path)
+	st, err := vfs.Stat(c.Path)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -484,7 +471,7 @@ func (l *Library) ReplaceSource(ctx context.Context, id string, c Candidate, nam
 	if err != nil {
 		return nil, err
 	}
-	st, err := os.Stat(c.Path)
+	st, err := vfs.Stat(c.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -540,7 +527,7 @@ func (l *Library) CheckHealth(ctx context.Context, full bool) (changed []string,
 			return changed, ctx.Err()
 		}
 		health := "ready"
-		st, err := os.Stat(r.path)
+		st, err := vfs.Stat(r.path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			health = "needs_relink"
@@ -551,7 +538,7 @@ func (l *Library) CheckHealth(ctx context.Context, full bool) (changed []string,
 		default:
 			suspicious := st.Size() != r.size || st.ModTime().UnixNano() != r.mtime
 			if suspicious || full {
-				f, err := os.Open(r.path)
+				f, err := vfs.Open(r.path)
 				if err != nil {
 					health = "access_denied"
 					break

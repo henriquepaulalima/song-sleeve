@@ -19,12 +19,14 @@ import (
 	"time"
 
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/shell"
+	"github.com/henriquepaulalima/song-sleeve/desktop/internal/vfs"
 )
 
 // KeyHeader carries the per-launch key on every request.
 const KeyHeader = "X-Song-Sleeve-Key"
 
-// Platform is implemented in Kotlin by the Capacitor plugin.
+// Platform is implemented in Java by the Capacitor plugin. gomobile binds flat
+// interfaces, so the document (Files) and credential methods are listed here.
 type Platform interface {
 	// Emit forwards a shell event (catalog, account, progress, connection, …) to
 	// the page; data is JSON.
@@ -32,14 +34,37 @@ type Platform interface {
 	// Confirm asks the user a yes/no question (the large-deletion prompt, §7.13)
 	// and blocks until they answer.
 	Confirm(title, message string) bool
+
+	// Documents (see Files).
+	FileOpen(name string, write bool) (int64, error)
+	FileStat(name string) (string, error)
+	FileList(name string) (string, error)
+	FileMkdirs(name string) error
+	FileRename(from, to string) error
+	FileDelete(name string) error
+	FileCanonical(name string) string
+	// FolderLabel is where the Song Sleeve folder is, for people ("" until chosen).
+	FolderLabel() string
+
+	// Credentials, encrypted with an Android Keystore key (§7.12). VaultGet returns
+	// "" for a missing key.
+	VaultGet(key string) (string, error)
+	VaultSet(key, value string) error
+	VaultDelete(key string) error
 }
+
+// vault adapts the platform's credential methods to creds.Vault.
+type vault struct{ p Platform }
+
+func (v vault) Get(k string) (string, error) { return v.p.VaultGet(k) }
+func (v vault) Set(k, val string) error      { return v.p.VaultSet(k, val) }
+func (v vault) Delete(k string) error        { return v.p.VaultDelete(k) }
 
 // Config is what the app passes at start. gomobile binds it as a class.
 type Config struct {
-	DataDir    string // app-private storage
-	SleeveRoot string // the Song Sleeve folder
-	APIBase    string // server API root, …/api
-	Version    string
+	DataDir string // app-private storage
+	APIBase string // server API root, …/api
+	Version string
 	// Origin is the page's origin, the only one CORS admits (Capacitor's
 	// https://localhost).
 	Origin      string
@@ -63,12 +88,13 @@ func Start(c *Config, p Platform, key string) (*Core, error) {
 	if len(key) < 32 {
 		return nil, errors.New("mobile: the key must be at least 32 characters")
 	}
+	// The Song Sleeve folder is a document tree, imported songs are content URIs.
+	vfs.Use(docFS{p: p})
 	sh, err := shell.New(shell.Config{
-		APIBase: c.APIBase, Version: c.Version, DataDir: c.DataDir, SleeveRoot: c.SleeveRoot,
+		APIBase: c.APIBase, Version: c.Version, DataDir: c.DataDir, SleeveRoot: SleeveRoot,
 		DeviceLabel: c.DeviceLabel, Platform: "android",
-		// The Android Keystore adapter replaces this (M5 step 2); until then the
-		// token is in a file only this app can read (app-private storage).
-		FileCredentials: true,
+		Vault:       vault{p: p},
+		FolderLabel: p.FolderLabel,
 		Hooks: shell.Hooks{
 			Emit: func(name string, data any) {
 				b, _ := json.Marshal(data)

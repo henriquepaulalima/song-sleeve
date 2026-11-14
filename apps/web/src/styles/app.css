@@ -3788,3 +3788,38 @@ a.pbar-artist:focus-visible {
   line-height: 18px;
   vertical-align: top;
 }
+
+/* Android's folder setup (apps/mobile/src/folder.tsx): over everything until the
+   Song Sleeve folder is chosen. */
+.folder-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 16px;
+  padding: calc(32px + var(--inset-top)) 24px calc(32px + var(--inset-bottom));
+  background: var(--graphite);
+}
+.folder-gate-icon {
+  width: 76px;
+  height: 76px;
+  border-radius: 22px;
+  background: var(--charcoal);
+  color: var(--sand);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.folder-gate-body {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text-soft);
+}
+.folder-gate .btn {
+  margin-top: 8px;
+}

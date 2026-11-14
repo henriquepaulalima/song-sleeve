@@ -19,6 +19,7 @@ import (
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/crash"
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/probe"
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/songsdir"
+	"github.com/henriquepaulalima/song-sleeve/desktop/internal/vfs"
 )
 
 // syncWork is the payload of a pending_work row of kind "sync".
@@ -305,12 +306,12 @@ func (d *Device) runSync(ctx context.Context, workID, songID string, w syncWork)
 
 	// Step 2: copy the source into Songs and verify it (R-CLOUD-4).
 	copyPath := d.dir.Path(w.CopyName)
-	if st, err := os.Stat(copyPath); err != nil || st.Size() != s.ByteSize {
+	if st, err := vfs.Stat(copyPath); err != nil || st.Size() != s.ByteSize {
 		tmp, err := d.dir.TempFile()
 		if err != nil {
 			return
 		}
-		src, err := os.Open(s.SourcePath)
+		src, err := vfs.Open(s.SourcePath)
 		if err == nil {
 			_, err = io.Copy(tmp, src)
 			src.Close()
@@ -396,7 +397,7 @@ func (d *Device) upload(ctx context.Context, songID string, w syncWork, path str
 	if o.State != "active" {
 		return &api.Error{Code: "operation_not_active"}
 	}
-	f, err := os.Open(path)
+	f, err := vfs.Open(path)
 	if err != nil {
 		return err
 	}

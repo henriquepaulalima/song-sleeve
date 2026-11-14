@@ -1,5 +1,5 @@
 /** Desktop platform hooks; replaces the web's app/platform.ts in this build. */
-import type { Track } from '@song-sleeve/core';
+import { currentDevice, type Track } from '@song-sleeve/core';
 import type { LocalSongActions, Platform, Translate } from '@web/app/platform';
 import { local } from './bridge';
 import { catchUp } from './services';
@@ -70,9 +70,13 @@ const actions: LocalSongActions = {
     if (!c) throw new Error(t('add.unreadable'));
     await replaceWith(track, c, t);
   },
-  async showInFolder(track) {
-    await local('POST', '/reveal', { id: track.id });
-  },
+  // Android has no file manager to open (the source is a content URI).
+  showInFolder:
+    currentDevice() === 'phone'
+      ? undefined
+      : async (track) => {
+          await local('POST', '/reveal', { id: track.id });
+        },
 };
 
 export const platform: Platform = {

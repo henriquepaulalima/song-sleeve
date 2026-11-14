@@ -6,6 +6,7 @@ import { useI18n } from '@web/app/i18n';
 import { useToasts } from '@web/app/toasts';
 import { Icon } from '@web/components/Icon';
 import { ShortcutList } from '@web/components/ShortcutList';
+import { changeFolder } from './folder';
 import { local } from './bridge';
 import { setCrashReports } from './crash';
 import { SyncSwitch } from '@web/components/SyncControl';
@@ -195,6 +196,16 @@ export default function Settings() {
   };
 
   const open = () => void local('POST', '/reveal', { folder: true }).catch((e) => toasts.error(e));
+  // Android: there's no file manager to open; the folder can be changed instead.
+  const change = async () => {
+    try {
+      const r = await changeFolder?.();
+      if (r) toasts.show(t('folder.changed', { path: r.path }), { icon: 'check' });
+    } catch (e) {
+      const code = (e as { code?: string })?.code;
+      toasts.show(code === 'unusable_folder' ? t('folder.unusable') : code === 'no_access' ? t('folder.noAccess') : t('error.generic'), { kind: 'alert' });
+    }
+  };
 
   return (
     <>
@@ -246,10 +257,17 @@ export default function Settings() {
                 <Icon name="retry" size={18} />
                 {t('settings.check')}
               </button>
-              <button type="button" className="btn btn-secondary btn-md" onClick={open}>
-                <Icon name="folderOpen" size={18} />
-                {t('settings.open')}
-              </button>
+              {changeFolder ? (
+                <button type="button" className="btn btn-secondary btn-md" onClick={() => void change()}>
+                  <Icon name="folderOpen" size={18} />
+                  {t('settings.changeFolder')}
+                </button>
+              ) : (
+                <button type="button" className="btn btn-secondary btn-md" onClick={open}>
+                  <Icon name="folderOpen" size={18} />
+                  {t('settings.open')}
+                </button>
+              )}
             </div>
           </section>
 

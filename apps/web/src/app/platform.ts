@@ -17,7 +17,8 @@ export interface LocalSongActions {
   /** Relink (§7.6) and Use changed file / Replace audio file for local songs. */
   relink(track: Track, t: Translate): Promise<void>;
   replaceSource(track: Track, t: Translate): Promise<void>;
-  showInFolder(track: Track, t: Translate): Promise<void>;
+  /** Opens the file's folder; absent where there's no file manager (Android). */
+  showInFolder?(track: Track, t: Translate): Promise<void>;
 }
 
 export interface Platform {

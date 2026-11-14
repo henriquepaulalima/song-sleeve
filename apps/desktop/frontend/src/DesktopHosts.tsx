@@ -1,7 +1,8 @@
 /**
  * Desktop-only pieces that live beside the screens: the tray menu's labels and
  * commands, the startup notice about missing Linux codecs, and the notice when
- * a new version is found in the background (§9.4).
+ * a new version is found in the background (§9.4), and on Android the Song
+ * Sleeve folder's setup.
  */
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
@@ -11,6 +12,7 @@ import { useSession } from '@web/app/session';
 import { useToasts } from '@web/app/toasts';
 import { local, onShell } from './bridge';
 import { listFormats, missingFormats } from './codecs';
+import { FolderGate } from './folder';
 import { player, shellState } from './services';
 import { openUrl, restartToUpdate, updateStatus, watchUpdates } from './updates';
 
@@ -95,6 +97,7 @@ export function DesktopHosts() {
       <TrayBridge />
       <CodecNotice />
       <UpdateNotice />
+      <FolderGate />
     </>
   );
 }

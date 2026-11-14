@@ -499,7 +499,7 @@ func (d *Device) playingFileExists(ctx context.Context, trackID string) bool {
 	if err := d.db.QueryRowContext(ctx, `SELECT file_name FROM synced_files WHERE track_id = ?`, trackID).Scan(&name); err != nil || !name.Valid {
 		return false
 	}
-	_, err := os.Stat(d.dir.Path(name.String))
+	_, err := d.dir.Stat(name.String)
 	return err == nil
 }
 

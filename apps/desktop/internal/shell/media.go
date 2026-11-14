@@ -8,12 +8,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/api"
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/songsdir"
+	"github.com/henriquepaulalima/song-sleeve/desktop/internal/vfs"
 )
 
 // mediaServer serves song files to the webview's audio element on a loopback port
@@ -108,7 +108,7 @@ func (m *mediaServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	f, err := os.Open(path)
+	f, err := vfs.Open(path)
 	if err != nil {
 		// Moved or unreadable source: the health check marks it (§7.6).
 		go func() {

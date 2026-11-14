@@ -22,8 +22,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/henriquepaulalima/song-sleeve/desktop/internal/vfs"
 )
 
 const (
@@ -88,7 +89,9 @@ func Open(root, accountFolder, accountID, tmpDir string) (*Dir, error) {
 		return nil, fmt.Errorf("invalid account folder name %q", accountFolder)
 	}
 	d := &Dir{Root: root, AccountDir: filepath.Join(root, accountFolder), AccountID: accountID, tmpDir: tmpDir}
-	if err := os.MkdirAll(d.AccountDir, 0o755); err != nil {
+	// Without a folder yet (Android before the folder setup) the account still
+	// opens; file work fails until the folder is chosen and checked.
+	if err := vfs.MkdirAll(d.AccountDir); err != nil && !errors.Is(err, vfs.ErrNoFolder) {
 		return nil, err
 	}
 	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
@@ -117,11 +120,21 @@ func AccountFolderName(email string) string {
 
 func (d *Dir) Path(fileName string) string { return filepath.Join(d.AccountDir, fileName) }
 
+// OpenFile opens a file in the account folder for reading (playback, upload).
+func (d *Dir) OpenFile(fileName string) (*os.File, error) { return vfs.Open(d.Path(fileName)) }
+
+// Stat describes a file in the account folder.
+func (d *Dir) Stat(fileName string) (fs.FileInfo, error) { return vfs.Stat(d.Path(fileName)) }
+
+// ensure (re)creates the account folder: it may not exist yet (Android, when the
+// folder was chosen after sign-in) or may have been deleted by hand.
+func (d *Dir) ensure() error { return vfs.MkdirAll(d.AccountDir) }
+
 // TempFile creates a file in app-private staging for a download or sync copy.
 func (d *Dir) TempFile() (*os.File, error) { return os.CreateTemp(d.tmpDir, "incoming-*") }
 
 func (d *Dir) hashFile(path string) (string, int64, error) {
-	f, err := os.Open(path)
+	f, err := vfs.Open(path)
 	if err != nil {
 		return "", 0, err
 	}
@@ -135,7 +148,7 @@ func (d *Dir) hashFile(path string) (string, int64, error) {
 // readManifest returns the manifest, or nil when it is missing, unreadable or
 // belongs to another account.
 func (d *Dir) readManifest() *manifest {
-	raw, err := os.ReadFile(filepath.Join(d.AccountDir, ManifestName))
+	raw, err := vfs.ReadFile(filepath.Join(d.AccountDir, ManifestName))
 	if err != nil {
 		return nil
 	}
@@ -156,14 +169,10 @@ func (d *Dir) writeManifest(m *manifest) error {
 		return err
 	}
 	tmp := filepath.Join(d.AccountDir, ManifestName+".tmp")
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+	if err := vfs.WriteFile(tmp, raw); err != nil {
 		return err
 	}
-	if f, err := os.Open(tmp); err == nil {
-		_ = f.Sync()
-		f.Close()
-	}
-	return os.Rename(tmp, filepath.Join(d.AccountDir, ManifestName))
+	return vfs.Rename(tmp, filepath.Join(d.AccountDir, ManifestName))
 }
 
 func (d *Dir) upsertManifest(e Entry) error {
@@ -194,43 +203,15 @@ func (d *Dir) Install(ctx context.Context, e Expected, tempPath string) error {
 		os.Remove(tempPath)
 		return errors.New("checksum mismatch")
 	}
-	dst := d.Path(e.FileName)
-	if err := os.Rename(tempPath, dst); err != nil {
-		if !errors.Is(err, syscall.EXDEV) {
-			return err
-		}
-		// Staging on another filesystem: copy beside the target, then rename.
-		if err := copyThenRename(tempPath, dst); err != nil {
-			return err
-		}
-		os.Remove(tempPath)
+	if err := d.ensure(); err != nil {
+		return err
+	}
+	// Staging on another file system (or a document tree): copied beside the
+	// target, then renamed.
+	if err := vfs.Move(tempPath, d.Path(e.FileName)); err != nil {
+		return err
 	}
 	return d.upsertManifest(Entry{ContentID: e.ContentID, FileName: e.FileName, Size: e.Size, SHA256: e.SHA256, SyncedAt: time.Now().UTC()})
-}
-
-func copyThenRename(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	partial := filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".partial")
-	out, err := os.Create(partial)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(partial)
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		os.Remove(partial)
-		return err
-	}
-	out.Close()
-	return os.Rename(partial, dst)
 }
 
 // Remove deletes a mirrored file, tied to its content ID so a delayed cleanup never
@@ -241,7 +222,7 @@ func (d *Dir) Remove(contentID, fileName string) error {
 	if !strings.HasPrefix(fileName, contentID+".") || strings.ContainsAny(fileName, `/\`) {
 		return fmt.Errorf("file %q is not content %s", fileName, contentID)
 	}
-	if err := os.Remove(d.Path(fileName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := vfs.Remove(d.Path(fileName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	m := d.readManifest()
@@ -262,7 +243,7 @@ func (d *Dir) Remove(contentID, fileName string) error {
 func (d *Dir) Purge() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return os.RemoveAll(d.AccountDir)
+	return vfs.RemoveAll(d.AccountDir)
 }
 
 type Mode int
@@ -315,6 +296,9 @@ func (d *Dir) Check(ctx context.Context, expected []Expected, opt CheckOptions) 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	rep := &Report{}
+	if err := d.ensure(); err != nil {
+		return nil, err
+	}
 	m := d.readManifest()
 	mode := opt.Mode
 	if m == nil {
@@ -329,20 +313,16 @@ func (d *Dir) Check(ctx context.Context, expected []Expected, opt CheckOptions) 
 
 	// Everything currently in the account folder.
 	files := map[string]found{}
-	entries, err := os.ReadDir(d.AccountDir)
+	entries, err := vfs.ReadDir(d.AccountDir)
 	if err != nil {
 		return nil, err
 	}
-	for _, de := range entries {
-		name := de.Name()
+	for _, info := range entries {
+		name := info.Name()
 		if name == ManifestName || name == ManifestName+".tmp" {
 			continue
 		}
-		info, err := de.Info()
-		if err != nil {
-			continue
-		}
-		files[name] = found{path: filepath.Join(d.AccountDir, name), name: name, size: info.Size(), dir: de.IsDir()}
+		files[name] = found{path: filepath.Join(d.AccountDir, name), name: name, size: info.Size(), dir: info.IsDir()}
 	}
 
 	want := map[string]Expected{}
@@ -405,7 +385,7 @@ func (d *Dir) Check(ctx context.Context, expected []Expected, opt CheckOptions) 
 			// Altered by hand: restored from the cloud, never accepted as an edit.
 			rep.NeedsDownload = append(rep.NeedsDownload, e)
 			if opt.CaughtUp && !opt.InProgress[name] {
-				if err := os.Remove(f.path); err == nil {
+				if err := vfs.Remove(f.path); err == nil {
 					rep.Restored++
 				}
 			}
@@ -418,7 +398,7 @@ func (d *Dir) Check(ctx context.Context, expected []Expected, opt CheckOptions) 
 				continue
 			}
 			if sumOf(x) == e.SHA256 {
-				if err := os.Rename(x.path, filepath.Join(d.AccountDir, name)); err == nil {
+				if err := vfs.Rename(x.path, filepath.Join(d.AccountDir, name)); err == nil {
 					delete(extras, xname)
 					rep.Renamed++
 					verified = append(verified, Entry{ContentID: e.ContentID, FileName: name, Size: e.Size, SHA256: e.SHA256, SyncedAt: time.Now().UTC()})
@@ -440,7 +420,7 @@ func (d *Dir) Check(ctx context.Context, expected []Expected, opt CheckOptions) 
 		}
 		victims = append(victims, x)
 	}
-	rootEntries, _ := os.ReadDir(d.Root)
+	rootEntries, _ := vfs.ReadDir(d.Root)
 	accountFolders := map[string]bool{filepath.Base(d.AccountDir): true}
 	for _, a := range opt.KnownAccountFolders {
 		accountFolders[a] = true
@@ -451,7 +431,7 @@ func (d *Dir) Check(ctx context.Context, expected []Expected, opt CheckOptions) 
 		}
 		if de.IsDir() {
 			// A folder with an account manifest belongs to some account; leave it.
-			if _, err := os.Stat(filepath.Join(d.Root, de.Name(), ManifestName)); err == nil {
+			if _, err := vfs.Stat(filepath.Join(d.Root, de.Name(), ManifestName)); err == nil {
 				continue
 			}
 		}
@@ -470,7 +450,7 @@ func (d *Dir) Check(ctx context.Context, expected []Expected, opt CheckOptions) 
 	default:
 		for _, v := range victims {
 			n := countFiles(v)
-			if err := os.RemoveAll(v.path); err == nil {
+			if err := vfs.RemoveAll(v.path); err == nil {
 				rep.Removed += n
 			}
 		}
@@ -495,12 +475,7 @@ func countFiles(f found) int {
 		return 1
 	}
 	n := 0
-	_ = filepath.WalkDir(f.path, func(_ string, de fs.DirEntry, err error) error {
-		if err == nil && !de.IsDir() {
-			n++
-		}
-		return nil
-	})
+	walkAll(f.path, func() { n++ })
 	if n == 0 {
 		n = 1 // an empty folder still counts as one thing removed
 	}
@@ -524,17 +499,10 @@ func (d *Dir) PlaceSyncCopy(tempPath, name, sha string, size int64) error {
 		os.Remove(tempPath)
 		return errors.New("checksum mismatch")
 	}
-	dst := d.Path(name)
-	if err := os.Rename(tempPath, dst); err != nil {
-		if !errors.Is(err, syscall.EXDEV) {
-			return err
-		}
-		if err := copyThenRename(tempPath, dst); err != nil {
-			return err
-		}
-		os.Remove(tempPath)
+	if err := d.ensure(); err != nil {
+		return err
 	}
-	return nil
+	return vfs.Move(tempPath, d.Path(name))
 }
 
 // AdoptSyncCopy renames a published sync copy to its content name and records it in
@@ -542,7 +510,7 @@ func (d *Dir) PlaceSyncCopy(tempPath, name, sha string, size int64) error {
 func (d *Dir) AdoptSyncCopy(copyName string, e Expected) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err := os.Rename(d.Path(copyName), d.Path(e.FileName)); err != nil {
+	if err := vfs.Rename(d.Path(copyName), d.Path(e.FileName)); err != nil {
 		return err
 	}
 	return d.upsertManifest(Entry{ContentID: e.ContentID, FileName: e.FileName, Size: e.Size, SHA256: e.SHA256, SyncedAt: time.Now().UTC()})
@@ -555,8 +523,24 @@ func (d *Dir) RemoveSyncCopy(copyName string) error {
 	if !strings.Contains(copyName, ".syncing.") || strings.ContainsAny(copyName, `/\`) {
 		return fmt.Errorf("%q is not a sync copy", copyName)
 	}
-	if err := os.Remove(d.Path(copyName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := vfs.Remove(d.Path(copyName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
+}
+
+// walkAll calls fn once per file under dir, hidden ones included (they are
+// deleted too).
+func walkAll(dir string, fn func()) {
+	entries, err := vfs.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			walkAll(filepath.Join(dir, e.Name()), fn)
+		} else {
+			fn()
+		}
+	}
 }

@@ -12,10 +12,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/dhowden/tag"
+
+	"github.com/henriquepaulalima/song-sleeve/desktop/internal/vfs"
 )
 
 // Errors map to the server's error codes (R-LIM-4).
@@ -38,7 +39,7 @@ const maxTagBytes = 16 << 20
 
 // File probes path: format, duration, exact size, SHA-256 and tags.
 func File(path string) (*Facts, error) {
-	f, err := os.Open(path)
+	f, err := vfs.Open(path)
 	if err != nil {
 		return nil, err
 	}

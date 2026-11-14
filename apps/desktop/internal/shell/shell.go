@@ -64,6 +64,11 @@ type Config struct {
 	// FileCredentials keeps the token in a private file instead of the OS
 	// credential store (tests; SONG_SLEEVE_FILE_CREDENTIALS=1).
 	FileCredentials bool
+	// Vault, when set, is the platform's credential store (Android Keystore).
+	Vault creds.Vault
+	// FolderLabel, when set, says where the Song Sleeve folder is for people
+	// (Android: SleeveRoot is a document tree, not a path).
+	FolderLabel func() string
 	// SyncDelay: see device.Config. Development builds only.
 	SyncDelay time.Duration
 	// Crash reporting (internal/crash): the page reports through the shell when a
@@ -107,15 +112,17 @@ type Shell struct {
 }
 
 type account struct {
-	id     string
-	dir    string
-	db     *accountdb.DB
-	lib    *library.Library
-	songs  *songsdir.Dir
-	dev    *device.Device
-	cancel context.CancelFunc
-	done   sync.WaitGroup
-	kick   chan struct{}
+	id    string
+	dir   string
+	db    *accountdb.DB
+	lib   *library.Library
+	songs *songsdir.Dir
+	// folderLabel says where the folder is for people (Android); nil on desktop.
+	folderLabel func() string
+	dev         *device.Device
+	cancel      context.CancelFunc
+	done        sync.WaitGroup
+	kick        chan struct{}
 
 	meMu sync.RWMutex
 	me   api.Me
@@ -161,9 +168,14 @@ func New(cfg Config) (*Shell, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, err
 	}
-	store := creds.New(cfg.DataDir)
-	if cfg.FileCredentials {
+	var store *creds.Store
+	switch {
+	case cfg.Vault != nil:
+		store = creds.NewVault(cfg.Vault)
+	case cfg.FileCredentials:
 		store = creds.NewFile(cfg.DataDir)
+	default:
+		store = creds.New(cfg.DataDir)
 	}
 	s := &Shell{cfg: cfg, client: api.New(cfg.APIBase, cfg.Platform, cfg.Version), cleanup: api.New(cfg.APIBase, cfg.Platform, cfg.Version), creds: store}
 	s.life, s.endLife = context.WithCancel(context.Background())
@@ -317,7 +329,7 @@ func (s *Shell) startAccount(me api.Me) error {
 	}
 	lib := library.New(db, s.cfg.SleeveRoot)
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &account{id: me.ID, dir: dir, db: db, lib: lib, songs: songs, cancel: cancel, kick: make(chan struct{}, 1), me: me}
+	a := &account{id: me.ID, dir: dir, db: db, lib: lib, songs: songs, cancel: cancel, kick: make(chan struct{}, 1), me: me, folderLabel: s.cfg.FolderLabel}
 	a.dev = device.New(device.Config{
 		DB: db, Library: lib, Dir: songs, API: s.client, Me: a.Me,
 		Listener: &listener{s: s, a: a}, TempDir: filepath.Join(dir, "tmp"), OtherAccountFolders: others,
@@ -556,4 +568,17 @@ func (l *listener) SyncProgress(id string, confirmed, total int64) {
 func (l *listener) LargeDeletion(n int) bool {
 	return l.s.cfg.Hooks.Confirm("Delete them permanently?",
 		formatLarge(n))
+}
+
+// folderDoc is where the Song Sleeve folder and this account's folder are, as shown
+// in Settings.
+func (a *account) folderDoc() map[string]string {
+	if a.folderLabel != nil {
+		root := a.folderLabel()
+		if root == "" {
+			return map[string]string{"root": "", "account": ""}
+		}
+		return map[string]string{"root": root, "account": root + "/" + filepath.Base(a.songs.AccountDir)}
+	}
+	return map[string]string{"root": a.songs.Root, "account": a.songs.AccountDir}
 }

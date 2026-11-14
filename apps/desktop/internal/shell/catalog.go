@@ -127,7 +127,7 @@ func (a *account) catalog(ctx context.Context) (*catalogDoc, error) {
 	if doc.Scopes, err = a.db.Scopes(ctx); err != nil {
 		return nil, err
 	}
-	doc.Folder = map[string]string{"root": a.songs.Root, "account": a.songs.AccountDir}
+	doc.Folder = a.folderDoc()
 	return doc, nil
 }
 

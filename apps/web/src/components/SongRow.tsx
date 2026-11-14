@@ -314,7 +314,7 @@ export function SongMenu({
       {canReplace && <MenuItem icon="file" label={t('menu.replace')} onSelect={local ? runLocal(() => local.replaceSource(track, t)) : go(() => dialogs.open({ kind: 'replaceAudio', trackId: track.id }))} />}
       {local && status.kind === 'local' && me?.cloud_sync_enabled && <MenuItem icon="cloudUp" label={t('menu.syncToCloud')} sub={t('menu.syncToCloudSub')} onSelect={runLocal(() => local.sync([track.id], t))} />}
       {local && status.kind === 'queued' && <MenuItem icon="close" label={t('menu.cancelQueued')} sub={t('menu.cancelQueuedSub')} onSelect={runLocal(() => local.cancelQueued([track.id], t))} />}
-      {local && <MenuItem icon="folderOpen" label={t('menu.showInFolder')} onSelect={runLocal(() => local.showInFolder(track, t))} />}
+      {local?.showInFolder && <MenuItem icon="folderOpen" label={t('menu.showInFolder')} onSelect={runLocal(() => local.showInFolder!(track, t))} />}
       {pending && <MenuItem icon="close" label={t('menu.cancelSync')} sub={t('menu.cancelSyncSub')} onSelect={go(() => void actions.cancelSync(track))} />}
       {replacing && <MenuItem icon="close" label={t('menu.cancelReplace')} sub={t('menu.cancelReplaceSub')} onSelect={go(() => void actions.cancelOperation(track))} />}
       {(ctx.moveToTop || ctx.moveToBottom) && <MenuDivider />}
