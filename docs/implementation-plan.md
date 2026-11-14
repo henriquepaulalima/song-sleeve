@@ -485,7 +485,8 @@ Every user-owned table carries `user_id`, and relationships use composite `(user
 
 | Table | Purpose |
 | --- | --- |
-| `tracks` | The R-ID-1 document, plus `created_at` (when it was first synced; Home's "newest first", D-36), `state`, `current_content_id` (null while pending), `origin_device_id`, `library_position`, `revision`, `pending_since` |
+| `tracks` | The R-ID-1 document, plus `created_at` (when it was first synced; Home's "newest first", D-36), `state`, `current_content_id` (null while pending), `origin_device_id`, `library_position`, `revision`, `pending_since`, `sort` on playlists (D-36), and the cover (D-37): `cover_mode` (`embedded`, `custom` or `none`) and `cover_id` (null when there's no picture) |
+| `covers` | A cover image (D-37): ID, owner, `source` (`embedded` from a content, or `custom`), width, height, bytes, the object keys of the full image (at most 1200 × 1200, JPEG) and the 300 × 300 thumbnail. Counted in storage usage; deleted with its last track |
 | `track_content` | Immutable content: ID, track ID, SHA-256, bytes, duration, format, `object_key`, and `state` (`candidate`, `current` or `retired`). Candidate and retired rows exist only until cleanup |
 | `artists` | Display name and normalized name; the normalized name is unique per user |
 | `playlists`, `playlist_items` | Manual playlists with `created_at`. Items reference **synced** tracks only, with a `position`; each `(playlist, track)` pair is unique |
@@ -508,7 +509,7 @@ Every user-owned table carries `user_id`, and relationships use composite `(user
 | Table | Purpose |
 | --- | --- |
 | `catalog_replica` | Accepted server data: tracks, artists, playlists, groups, memberships, preferences, scopes, plus the catalog cursor |
-| `local_songs` | Local ID, `added_at` (import time; Home's "newest first", D-36), name, artist name, optional matched `artist_id`, duration, bytes, format, SHA-256, source locator (desktop path or Android SAF URI in device storage, never inside `Songs`), access grant, observed stats, health, `library_position`, `sync_state`, `syncing_track_id` |
+| `local_songs` | Local ID, `added_at` (import time; Home's "newest first", D-36), name, artist name, optional matched `artist_id`, duration, bytes, format, SHA-256, source locator (desktop path or Android SAF URI in device storage, never inside `Songs`), access grant, observed stats, health, `library_position`, `sync_state`, `syncing_track_id`, and the cover (D-37): `cover_mode` and the cover files in app-private storage |
 | `local_playlist_items` | Overlay entries: `playlist_id` (server ID), `local_song_id`, `position` |
 | `synced_files` | One row per synced track: installed content ID, relative `Songs` path, readiness, staged content, playback pin. Mirrored into the folder manifest (§7.13, D-29) |
 | `pending_work` | Accepted events still to apply or clean up, the sync queue (R-CLOUD-9), OS background-task IDs |
@@ -652,6 +653,16 @@ Confirming saves the scope (online) and puts every eligible local song in the sy
 
 - **Synced song:** `PATCH` with the expected revision. Once accepted, the replica updates and other devices apply the event. Files are never renamed, and content never changes.
 - **Local song:** the edit is saved on the device and works offline (R-LOCAL-2).
+
+### 7.5.1 Song cover (D-37)
+
+- **Where a cover comes from:** the picture embedded in the song's audio. Installed apps read it at import (§7.1) and keep it in app-private storage, never in the `Song Sleeve` folder; the worker reads it from each verified content at publication (§7.3) and stores it as a `covers` row with its two images. A new content (**Replace audio file**, **Update source**) brings its own embedded picture, unless the cover is `custom` or `none`.
+- **Replace (Edit song):** the dialog shows the current cover, **Change cover** and **Remove cover**, and the notice "JPEG, PNG or WebP up to 10 MB. Square images look best; bigger ones are scaled down to 1200 × 1200." The client checks the type and size, decodes the image (a broken or unsupported file is refused there), scales it down and makes the thumbnail.
+  - **Synced song:** like an edit, it needs a connection: an upload grant for the two images, then a `PUT` with the expected revision sets `cover_mode = custom`. Other devices apply the event and fetch the new images.
+  - **Local song:** saved on the device and works offline (R-LOCAL-2); a sync uploads it with the song.
+- **Remove:** sets `cover_mode = none`; the note sleeve shows everywhere, including the system media controls, even if the audio has a picture. **Change cover** later brings a picture back.
+- **Where covers show:** song rows, cards, Home, the player bar and mini player, the full player, and the system media controls (notification, lock screen, Media Session). Playlist and group mosaics use the covers of their first songs. Devices cache covers in app-private storage; the web fetches them with short-lived grants and keeps nothing (R-WEB).
+- **The audio is never changed:** no tag is written into the file, so the checksum, the content ID and the `Song Sleeve` mirror stay as they are (R-ID, D-20).
 
 ### 7.6 Organize
 
@@ -897,7 +908,7 @@ The only public web page in this release (D-26). It lives in `apps/site`, separa
 | Dialog | Opened from | Content and actions |
 | --- | --- | --- |
 | **Add songs** | Home, Songs | §7.1 (installed apps) or §7.2 (web): file and folder pickers, the review list with Name and smart Artist search per row, invalid rows flagged with their reason, the optional playlist, **Sync to cloud now** (or **Coming soon**), the device-only explanation, **Add** and **Cancel**. Web: the cloud banner and **Keep only on this device**, which shows the install-app alert |
-| **Edit song** | Song menu | Name and Artist (smart search, **Did you mean…?**; R-ORG-2), field limits (§4.4). Synced songs need a connection |
+| **Edit song** | Song menu | Cover (D-37): the current cover with **Change cover** and **Remove cover**, and the size notice (JPEG, PNG or WebP up to 10 MB; square looks best; scaled down to 1200 × 1200). Name and Artist (smart search, **Did you mean…?**; R-ORG-2), field limits (§4.4). Synced songs need a connection |
 | **Replace audio file** | Song menu | The picker, then the suggestion step for Name and Artist (**Keep current**, **Use new**, or edit; R-MUT-5), then **Confirm**. Shows the folder check running first for synced songs (§7.7) |
 | **Relink** | Song menu | The picker; on a different file, continues into **Replace audio file** (§7.7.1) |
 | **Sync scope** | **Sync to cloud** on Songs, a playlist or a group | §7.4: scope name, songs already synced, local songs to upload with the estimated size, songs needing attention, **Sync to cloud** and **Cancel**. When enabled: status and **Pause automatic sync** |
@@ -1186,7 +1197,8 @@ A small admin CLI (`server/cmd/admin`, run through the Railway shell against one
 | D-33 | **Decided:** 10,000 synced songs, 500 playlists, 100 groups and 5,000 songs per playlist per account, enforced as caps and tested at full size (§4.4) | M2 |
 | D-34 | **Decided:** the Windows installer ships unsigned for now; Microsoft Store or a paid certificate is chosen before the public launch. Keys in GitHub Actions secrets with an offline backup (§10.2) | M4 |
 | D-35 | **Decided:** Sentry free tier for the server, web and apps, with personal and song data scrubbed and an opt-out in Settings (§4.4) | M4 |
-| D-36 | **Decided:** no sorting, album/track number or in-app volume in the v1 release; songs, playlists and groups keep a creation time for Home's "newest first" | M3 |
+| D-36 | **Decided:** no album/track number or in-app volume in the v1 release; songs, playlists and groups keep a creation time for Home's "newest first". **Changed 2026-10-29:** Songs and each playlist have a sort (custom order, name, artist or duration, either way), a view setting saved on the account that never rewrites the custom order | M3 |
+| D-37 | **Decided (2026-11-14):** song covers. A song shows the picture embedded in its audio file (ID3 `APIC`, MP4 `covr`, FLAC `PICTURE`) when it has one, and the note sleeve otherwise. **Edit song** can replace the cover with an image (JPEG, PNG or WebP, up to 10 MB; scaled down to 1200 × 1200 at most; square looks best) or remove it, which brings back the note sleeve even when the file has a picture. The audio file is never rewritten: the cover is kept beside it, so content IDs and checksums don't change (R-ID, §7.5.1) | M5.1 |
 
 ### 11.2 Spikes (time-boxed; start in M0 and run in parallel)
 
@@ -1219,6 +1231,7 @@ Every milestone depends only on earlier ones.
 | **M3 Web app (cloud-only, owner-only)** | The upload pipeline: operation slot, heartbeats and grants (R-SYNC-5); all-or-nothing syncs with failure rollback, stall detection and progress hints; staging upload; worker verification and publication; content switch. Web **Add songs** with auto-sync and the install-app alert. Artists, playlists, groups, ordering keys, the Library preference and search across every screen. **Replace audio file** with the suggestion step. **Delete song**. The web player (whole-song Blob, Media Session) with pins. Cloud cleanup jobs. The storage quota with reservations and the Profile usage display. The queue-IDs endpoint. Sandboxed ffprobe. The admin CLI (§10.5) | M2, S3, S4 |
 | **M4 Desktop app and installed core** | The Wails shell (D-1) for Windows and Linux, and per-account SQLite. Local import (link to the source file), local songs and overlay with merged lists, local edits and local health. The `Song Sleeve` folder and the folder check (§7.13), with the Settings trigger. The `Songs` folder and downloads, and reconciliation. **Sync** for a song or a scope, with auto-sync. Local delete. The local-file player with system controls. A listener while minimized. The desktop purge. A Windows installer (unsigned for now, D-34) with auto-update; Linux AppImage (self-updating) and `.deb` (update notice) | M3, S5 |
 | **M5 Android app** | Capacitor packaging of the shared core for Android (no iOS, D-22); native file grants; the native engine and system controls; push registration; background reconciliation and transfers; the mobile purge | M4, S1, S2 |
+| **M5.1 Song covers** | Covers from the audio's embedded picture, and a custom cover or no cover from **Edit song** (D-37, §7.5.1): extraction at import and publication, the `covers` table and images, the cover upload, the cover in every list, card and player and in the system media controls, mosaics from song covers | M5 |
 | **M6 Hardening, landing page and release** | The public landing page (`apps/site`, §8.5) with the download links, Terms and Privacy Policy (D-32); the Windows signing choice for launch (D-34); observability and alerts; rate-limit tuning; a security review; a load test; a cost dashboard; the custom domain setup (§10.3) if not done earlier; the release checklist | All |
 
 ### 12.1 Exit tests by milestone
@@ -1354,6 +1367,15 @@ Every item must pass in staging before its milestone closes.
 - Interrupted downloads resume.
 - Lock-screen and headset controls work, and interruptions are handled.
 - Downloads wait for Wi-Fi by default and run on mobile data only when the setting allows; below 1 GB free they pause with **Needs download** and resume when space returns.
+
+**M5.1**
+
+- A song whose audio has a picture shows it everywhere (lists, cards, player, mini player, notification, lock screen) on the web, the desktop and Android; a song without one shows the note sleeve.
+- **Change cover** with a JPEG, a PNG and a WebP works; a 12 MB image, a non-image and a broken image are refused with the right message; a huge image is scaled down to 1200 × 1200; the notice is shown in the dialog.
+- **Remove cover** shows the note sleeve everywhere, the system media controls included, even though the audio has a picture; **Change cover** brings one back.
+- A synced song's new cover reaches the other devices; a local song's cover works offline and is uploaded when the song syncs.
+- Replacing the audio keeps a custom or removed cover and takes the new audio's picture otherwise.
+- The audio file's checksum and the `Song Sleeve` mirror are unchanged by any cover change.
 
 **M6**
 
