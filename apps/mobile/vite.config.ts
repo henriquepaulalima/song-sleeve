@@ -12,8 +12,8 @@ const own = path.resolve(here, 'src');
  * The Android UI is the installed-app UI (the web screens with the desktop
  * modules swapped in, as in apps/desktop/frontend) with the few modules that
  * differ on Android swapped in again: the bridge to the core, which is a
- * loopback port here instead of the Wails asset server, and the Song Sleeve
- * folder's setup.
+ * loopback port here instead of the Wails asset server, the Song Sleeve
+ * folder's setup, and the native player.
  */
 const overrides: Record<string, string> = {
   [path.join(web, 'app/services.ts')]: path.join(desktop, 'services.ts'),
@@ -21,6 +21,7 @@ const overrides: Record<string, string> = {
   [path.join(web, 'dialogs/AddSongsDialog.tsx')]: path.join(desktop, 'AddSongsDialog.tsx'),
   [path.join(desktop, 'bridge.ts')]: path.join(own, 'bridge.ts'),
   [path.join(desktop, 'folder.tsx')]: path.join(own, 'folder.tsx'),
+  [path.join(desktop, 'engine.ts')]: path.join(own, 'engine.ts'),
 };
 
 function mobileOverrides(): Plugin {
