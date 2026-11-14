@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { LOCALES, checkPassword, type Locale } from '@song-sleeve/core';
@@ -172,17 +172,27 @@ export function Dialog({
         aria-describedby={describedBy}
         tabIndex={-1}
         className="dialog"
-        style={{ ...(width ? { width } : null), ...(dark ? { background: 'var(--ink)' } : null) }}
+        style={{ ...(width ? { width } : null), ...(dark ? ({ '--dialog-bg': 'var(--ink)' } as CSSProperties) : null) }}
       >
-        {onClose && !hideClose && (
-          <button type="button" className="dialog-x" aria-label={t('common.close')} onClick={onClose}>
-            <Icon name="close" />
-          </button>
-        )}
-        {title && (
-          <h1 id={titleId} className="dialog-title">
-            {title}
-          </h1>
+        {title ? (
+          // The title and ✕ in one row; on phones it stays at the top while the dialog scrolls.
+          <div className="dialog-head">
+            <h1 id={titleId} className="dialog-title">
+              {title}
+            </h1>
+            {onClose && !hideClose && (
+              <button type="button" className="dialog-x" aria-label={t('common.close')} onClick={onClose}>
+                <Icon name="close" />
+              </button>
+            )}
+          </div>
+        ) : (
+          onClose &&
+          !hideClose && (
+            <button type="button" className="dialog-x" aria-label={t('common.close')} onClick={onClose}>
+              <Icon name="close" />
+            </button>
+          )
         )}
         {children}
       </section>

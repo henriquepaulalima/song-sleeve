@@ -124,6 +124,12 @@ const paths: Record<string, ReactNode> = {
   ),
   close: <path d="M18 6 6 18M6 6l12 12" />,
   check: <path d="M20 6 9 17l-5-5" />,
+  select: (
+    <>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="4" />
+      <path d="m8 12 3 3 5-6" />
+    </>
+  ),
   sort: (
     <>
       <path d="M7 4v16" />

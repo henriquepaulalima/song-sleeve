@@ -6,6 +6,8 @@ export type DialogSpec =
   | { kind: 'editSong'; trackId: string }
   | { kind: 'replaceAudio'; trackId: string }
   | { kind: 'deleteSong'; trackId: string }
+  /** Several songs from Songs' selection mode; onDone ends the selection. */
+  | { kind: 'deleteSongs'; trackIds: string[]; onDone?: () => void }
   /**
    * With addTrackId, the new playlist gets that song and the user stays where they are.
    * returnTo: opened from Add playlists; back to that picker afterwards, the new playlist ticked.
@@ -20,6 +22,8 @@ export type DialogSpec =
   /** picked: what was ticked before New playlist / New group opened (it comes back ticked). */
   | { kind: 'addPlaylistsToGroup'; groupId: string; picked?: string[] }
   | { kind: 'addToGroups'; playlistId: string; picked?: string[] }
+  /** Selected songs into one or more playlists (Songs' selection mode). */
+  | { kind: 'addTracksToPlaylists'; trackIds: string[]; picked?: string[]; onDone?: () => void }
   | { kind: 'deletePlaylist'; id: string; fromGroupId?: string }
   | { kind: 'deleteGroup'; id: string }
   | { kind: 'deleteArtist'; id: string }
@@ -31,7 +35,10 @@ export type DialogSpec =
   | { kind: 'syncScope'; scope: 'playlist' | 'group'; id: string };
 
 /** The picker a create dialog goes back to. */
-export type PickerReturn = { kind: 'addToGroups'; playlistId: string; picked: string[] } | { kind: 'addPlaylistsToGroup'; groupId: string; picked: string[] };
+export type PickerReturn =
+  | { kind: 'addToGroups'; playlistId: string; picked: string[] }
+  | { kind: 'addPlaylistsToGroup'; groupId: string; picked: string[] }
+  | { kind: 'addTracksToPlaylists'; trackIds: string[]; picked: string[]; onDone?: () => void };
 
 interface Dialogs {
   open: (d: DialogSpec) => void;
@@ -44,6 +51,7 @@ const AddSongsDialog = lazy(() => import('../dialogs/AddSongsDialog'));
 const EditSongDialog = lazy(() => import('../dialogs/EditSongDialog'));
 const ReplaceAudioDialog = lazy(() => import('../dialogs/ReplaceAudioDialog'));
 const DeleteSongDialog = lazy(() => import('../dialogs/DeleteSongDialog'));
+const DeleteSongsDialog = lazy(() => import('../dialogs/DeleteSongsDialog'));
 const NameDialog = lazy(() => import('../dialogs/NameDialog'));
 const PickerDialog = lazy(() => import('../dialogs/PickerDialog'));
 const DeleteCollectionDialog = lazy(() => import('../dialogs/DeleteCollectionDialog'));
@@ -62,6 +70,8 @@ function render(d: DialogSpec, close: () => void): ReactNode {
       return <ReplaceAudioDialog trackId={d.trackId} onClose={close} />;
     case 'deleteSong':
       return <DeleteSongDialog trackId={d.trackId} onClose={close} />;
+    case 'deleteSongs':
+      return <DeleteSongsDialog trackIds={d.trackIds} onDone={d.onDone} onClose={close} />;
     case 'createPlaylist':
     case 'createGroup':
     case 'renamePlaylist':
@@ -71,6 +81,7 @@ function render(d: DialogSpec, close: () => void): ReactNode {
     case 'addSongsToPlaylist':
     case 'addPlaylistsToGroup':
     case 'addToGroups':
+    case 'addTracksToPlaylists':
       return <PickerDialog spec={d} onClose={close} />;
     case 'deletePlaylist':
     case 'deleteGroup':

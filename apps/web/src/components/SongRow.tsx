@@ -48,6 +48,8 @@ export function statusView(s: SongStatus, t: (k: MessageKey, p?: Record<string, 
       return { label: t('status.needsRelink'), kind: 'alert', icon: 'alert', pct: null };
     case 'changed':
       return { label: t('status.sourceChanged'), kind: 'alert', icon: 'alert', pct: null };
+    case 'needsDownload':
+      return { label: t(s.reason === 'low_storage' ? 'status.lowStorage' : 'status.waitingWifi'), kind: 'progress', icon: s.reason === 'low_storage' ? 'alert' : 'wifiOff', pct: null };
   }
 }
 
@@ -60,6 +62,10 @@ export interface RowContext {
   grip?: ReactNode;
   moveToTop?: () => void;
   moveToBottom?: () => void;
+  /** Selection mode (Songs): a tap ticks the song; its menu is hidden. */
+  selection?: { selected: boolean; toggle: () => void };
+  /** Phones: a long press starts selection with this song. */
+  onLongPress?: () => void;
 }
 
 export function songColumns(grip: boolean, showArtist: boolean): string {
@@ -97,6 +103,7 @@ export function SongRow({
   const pressOnControl = useRef(false);
   // The row that's playing toggles pause instead of restarting the song.
   const activate = () => {
+    if (ctx.selection) return ctx.selection.toggle();
     if (ctx.reordering) return;
     if (playing) void player.toggle();
     else onPlay();
@@ -104,17 +111,57 @@ export function SongRow({
   const isControl = (el: EventTarget) => !!(el as Element).closest?.('a, button, input, .grip, .menu, [role="menu"]');
   const context = useContextMenu();
   const narrow = useNarrow();
+  // Phones: holding a row starts selection (instead of the song menu) when the
+  // page offers it; the tap that ends the hold doesn't also play.
+  const hold = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
+  const endHold = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer);
+  };
+  const longPress = narrow && !ctx.selection && !ctx.reordering ? ctx.onLongPress : undefined;
   const rowProps = {
     ref: rowRef,
     'data-track-id': track.id,
-    onPointerDown: (e: React.PointerEvent) => (pressOnControl.current = isControl(e.target)),
-    onContextMenu: context.onContextMenu,
+    onPointerDown: (e: React.PointerEvent) => {
+      pressOnControl.current = isControl(e.target);
+      endHold();
+      hold.current = null;
+      if (longPress && !pressOnControl.current) {
+        const h = { x: e.clientX, y: e.clientY, fired: false, timer: 0 };
+        h.timer = window.setTimeout(() => {
+          h.fired = true;
+          navigator.vibrate?.(15);
+          longPress();
+        }, 500);
+        hold.current = h;
+      }
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const h = hold.current;
+      if (h && !h.fired && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) endHold();
+    },
+    onPointerUp: endHold,
+    onPointerCancel: endHold,
+    onContextMenu: (e: React.MouseEvent) => {
+      // A long press on a phone selects; the menu stays on ⋯.
+      if (longPress || ctx.selection) return e.preventDefault();
+      context.onContextMenu(e);
+    },
     onClick: (e: React.MouseEvent) => {
+      if (hold.current?.fired) {
+        hold.current = null;
+        return;
+      }
       if (pressOnControl.current || isControl(e.target) || dragging) return;
       activate();
     },
   };
-  const tail = (
+  const selected = !!ctx.selection?.selected;
+  const tick = ctx.selection ? (
+    <span aria-hidden="true" className={'checkbox-box' + (selected ? ' on' : '')}>
+      {selected && <Icon name="check" size={16} strokeWidth={3} />}
+    </span>
+  ) : null;
+  const tail = ctx.selection ? null : (
     <>
       <SongMenuButton track={track} ctx={ctx} statusLabel={status.label} statusKind={status.kind} />
       {context.at && <SongMenu track={track} ctx={ctx} anchor={context.at} onClose={context.close} statusLabel={status.label} statusKind={status.kind} onPlay={playing ? undefined : onPlay} />}
@@ -130,11 +177,17 @@ export function SongRow({
     // song shows a cloud instead of a badge.
     const synced = status.icon === 'cloudCheck';
     return (
-      <div {...rowProps} className={'song-row song-row-phone clickable' + (playing ? ' playing' : '') + (dragging ? ' dragging' : '')} style={style}>
+      <div {...rowProps} className={'song-row song-row-phone clickable' + (playing ? ' playing' : '') + (dragging ? ' dragging' : '') + (selected ? ' selected' : '')} style={style}>
         {ctx.grip}
-        <button type="button" className="song-thumb" onClick={activate} aria-label={`${playing ? t('player.pause') : t('common.play')}: ${track.name}`}>
-          {playing ? <RowEqualizer /> : <Icon name="note" size={20} />}
-        </button>
+        {ctx.selection ? (
+          <button type="button" className="song-thumb song-tick" role="checkbox" aria-checked={selected} onClick={activate} aria-label={t('select.row', { name: track.name })}>
+            {tick}
+          </button>
+        ) : (
+          <button type="button" className="song-thumb" onClick={activate} aria-label={`${playing ? t('player.pause') : t('common.play')}: ${track.name}`}>
+            {playing ? <RowEqualizer /> : <Icon name="note" size={20} />}
+          </button>
+        )}
         <span className="sr-text">
           <span className="sr-name ellipsis">{track.name}</span>
           <span className="sr-sub">
@@ -160,25 +213,35 @@ export function SongRow({
     <div
       ref={rowRef}
       data-track-id={track.id}
-      className={'song-row clickable' + (playing ? ' playing' : '') + (dragging ? ' dragging' : '')}
+      className={'song-row clickable' + (playing ? ' playing' : '') + (dragging ? ' dragging' : '') + (selected ? ' selected' : '')}
       style={{ gridTemplateColumns: songColumns(!!ctx.grip, showArtist), ...style }}
       onPointerDown={(e) => (pressOnControl.current = isControl(e.target))}
-      onContextMenu={context.onContextMenu}
+      onContextMenu={(e) => (ctx.selection ? e.preventDefault() : context.onContextMenu(e))}
       onClick={(e) => {
         if (pressOnControl.current || isControl(e.target) || dragging) return;
         activate();
       }}
     >
       {ctx.grip}
-      <button type="button" className="song-main" onClick={activate} style={{ paddingLeft: ctx.grip ? 0 : 8 }} aria-label={`${t('common.play')}: ${track.name}`}>
-        <span aria-hidden="true" className="song-thumb">
-          <span className="thumb-idle">
-            {playing ? <RowEqualizer /> : <Icon name="note" />}
+      <button
+        type="button"
+        className="song-main"
+        onClick={activate}
+        style={{ paddingLeft: ctx.grip ? 0 : 8 }}
+        {...(ctx.selection ? { role: 'checkbox', 'aria-checked': selected, 'aria-label': t('select.row', { name: track.name }) } : { 'aria-label': `${t('common.play')}: ${track.name}` })}
+      >
+        {ctx.selection ? (
+          <span aria-hidden="true" className="song-thumb song-tick">
+            {tick}
           </span>
-          <span className="thumb-hover">
-            <RowHoverIcon playing={playing} />
+        ) : (
+          <span aria-hidden="true" className="song-thumb">
+            <span className="thumb-idle">{playing ? <RowEqualizer /> : <Icon name="note" />}</span>
+            <span className="thumb-hover">
+              <RowHoverIcon playing={playing} />
+            </span>
           </span>
-        </span>
+        )}
         <span className="ellipsis">{track.name}</span>
       </button>
       {showArtist && (
@@ -198,8 +261,8 @@ export function SongRow({
       <span className="mono" style={{ textAlign: 'right', fontSize: 13, color: 'var(--muted)' }}>
         {formatClock(track.duration_ms / 1000)}
       </span>
-      <SongMenuButton track={track} ctx={ctx} statusLabel={status.label} statusKind={status.kind} />
-      {context.at && <SongMenu track={track} ctx={ctx} anchor={context.at} onClose={context.close} statusLabel={status.label} statusKind={status.kind} onPlay={playing ? undefined : onPlay} />}
+      {ctx.selection ? <span /> : <SongMenuButton track={track} ctx={ctx} statusLabel={status.label} statusKind={status.kind} />}
+      {context.at && !ctx.selection && <SongMenu track={track} ctx={ctx} anchor={context.at} onClose={context.close} statusLabel={status.label} statusKind={status.kind} onPlay={playing ? undefined : onPlay} />}
       {status.pct != null && (
         <span aria-hidden="true" className="row-bar">
           <span style={{ width: `${status.pct}%` }} />

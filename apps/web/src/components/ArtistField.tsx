@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { MAX_ARTIST_NAME, cleanName, didYouMean, findSameArtist, searchArtists, type ArtistCandidate, type ArtistRef } from '@song-sleeve/core';
 import { useCatalogSelect } from '../app/hooks';
@@ -58,7 +58,15 @@ export function ArtistField({
   const t = useT();
   const artists = useArtistCandidates();
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState(value.kind === 'none' ? '' : value.name);
+  const shown = value.kind === 'none' ? '' : value.name;
+  const [text, setText] = useState(shown);
+  // A value set from outside (Add songs' "Use suggested artists") shows in the field.
+  const lastShown = useRef(shown);
+  useEffect(() => {
+    if (shown === lastShown.current) return;
+    lastShown.current = shown;
+    setText(shown);
+  }, [shown]);
   const [active, setActive] = useState(0);
   const listId = useId();
   const inputId = useId();

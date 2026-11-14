@@ -5,12 +5,12 @@
  * for upload, three at a time. Replaces the web dialog in this build.
  */
 import { useId, useState } from 'react';
-import { cleanName, MAX_SONG_NAME, nameProblem, type MessageKey } from '@song-sleeve/core';
-import { useCatalog } from '@web/app/hooks';
+import { cleanName, formatClock, MAX_SONG_NAME, nameProblem, type MessageKey } from '@song-sleeve/core';
+import { useCatalog, useNarrow } from '@web/app/hooks';
 import { useI18n } from '@web/app/i18n';
 import { useSession } from '@web/app/session';
 import { useToasts } from '@web/app/toasts';
-import { ArtistField, choiceName, type ArtistChoice } from '@web/components/ArtistField';
+import { ArtistField, choiceName, textToChoice, useArtistCandidates, type ArtistChoice } from '@web/components/ArtistField';
 import { Dialog } from '@web/components/common';
 import { Icon } from '@web/components/Icon';
 import { PlaylistPicker } from '@web/components/PlaylistPicker';
@@ -19,6 +19,8 @@ import { catchUp } from './services';
 
 interface Candidate {
   path: string;
+  /** The name people see (on Android the path is a content URI). */
+  file_name?: string;
   name: string;
   artist_hint: string;
   format: string;
@@ -35,7 +37,8 @@ interface Row {
   artist: ArtistChoice;
 }
 
-const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+const pathName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+const fileName = (c: Candidate) => c.file_name || pathName(c.path);
 
 export default function AddSongsDialog({ playlistIds, artistId, onClose }: { playlistIds?: string[]; artistId?: string; onClose: () => void }) {
   const { t } = useI18n();
@@ -52,6 +55,8 @@ export default function AddSongsDialog({ playlistIds, artistId, onClose }: { pla
   const autoLibrary = cat.scopes.some((s) => s.type === 'library' && s.state === 'enabled');
   const [sync, setSync] = useState(cloud && autoLibrary);
   const plId = useId();
+  // Phones (designs/AddSongs): each song is a card with full-width fields.
+  const narrow = useNarrow();
   const syncId = useId();
 
   const pick = async (folder: boolean) => {
@@ -73,6 +78,13 @@ export default function AddSongsDialog({ playlistIds, artistId, onClose }: { pla
       setReading(false);
     }
   };
+
+  // Every song still without an artist takes the one suggested from its file,
+  // like tapping each "Use …" (an exact match reuses the existing artist).
+  const artists = useArtistCandidates();
+  const suggestable = rows.filter((r) => !r.c.problem && r.artist.kind === 'none' && r.c.artist_hint);
+  const useAllSuggestions = () =>
+    setRows((rs) => rs.map((r) => (!r.c.problem && r.artist.kind === 'none' && r.c.artist_hint ? { ...r, artist: textToChoice(r.c.artist_hint, artists) } : r)));
 
   const flagged = rows.filter((r) => r.c.problem || nameProblem(r.name, MAX_SONG_NAME));
   const ready = rows.length > 0 && flagged.length === 0 && !reading && !busy;
@@ -127,10 +139,57 @@ export default function AddSongsDialog({ playlistIds, artistId, onClose }: { pla
         <>
           <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{flagged.length ? t('add.toReview', { n: rows.length }) : t('add.toAdd', { n: rows.length })}</h2>
-            <button type="button" className="link-btn" style={{ fontSize: 13, fontWeight: 600 }} onClick={() => setRows([])}>
-              {t('add.removeAll')}
-            </button>
+            <span style={{ display: 'flex', gap: 16, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              {suggestable.length > 0 && (
+                <button type="button" className="link-btn" style={{ fontSize: 13, fontWeight: 600 }} onClick={useAllSuggestions}>
+                  {t('add.useAllArtists', { n: suggestable.length })}
+                </button>
+              )}
+              <button type="button" className="link-btn" style={{ fontSize: 13, fontWeight: 600 }} onClick={() => setRows([])}>
+                {t('add.removeAll')}
+              </button>
+            </span>
           </div>
+          {narrow ? (
+            <ul className="add-cards">
+              {rows.map((r) => {
+                const nameErr = nameProblem(r.name, MAX_SONG_NAME);
+                const p = r.c.problem;
+                return (
+                  <li key={r.key} className={'add-card' + (p ? ' flagged' : '')}>
+                    <div className="add-card-head">
+                      <span className="mono ellipsis">
+                        {fileName(r.c)}
+                        {r.c.duration_ms > 0 && ` · ${formatClock(r.c.duration_ms / 1000)}`}
+                      </span>
+                      <button type="button" className="icon-btn" aria-label={t('add.remove', { name: r.name })} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
+                        <Icon name="close" size={16} />
+                      </button>
+                    </div>
+                    {p ? (
+                      <p role="alert" className="add-card-problem">
+                        <Icon name="alert" size={16} strokeWidth={2.4} />
+                        {problemText(p)}
+                      </p>
+                    ) : (
+                      <>
+                        <label className="label-sm add-card-label">
+                          {t('edit.name')}
+                          <input className="input" type="text" value={r.name} aria-invalid={!!nameErr} onChange={(e) => update(r.key, { name: e.target.value })} />
+                        </label>
+                        <div className="add-card-label">
+                          <span className="label-sm">
+                            {t('edit.artist')} {t('common.optional')}
+                          </span>
+                          <ArtistField label={`${t('edit.artist')} ${t('common.optional')}`} value={r.artist} hint={r.c.artist_hint || null} onChange={(c) => update(r.key, { artist: c })} />
+                        </div>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
           <div style={{ marginTop: 8, maxHeight: '42vh', overflowY: 'auto', paddingBottom: 4, paddingRight: 10, scrollbarGutter: 'stable' }}>
             <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: cols, columnGap: 12, paddingBottom: 6 }}>
               <span className="th">{t('add.colFile')}</span>
@@ -155,7 +214,7 @@ export default function AddSongsDialog({ playlistIds, artistId, onClose }: { pla
                   }}
                 >
                   <span className="mono ellipsis" style={{ paddingTop: 12, fontSize: 12, color: 'var(--muted-2)' }} title={r.c.path}>
-                    {fileName(r.c.path)}
+                    {fileName(r.c)}
                   </span>
                   {p ? (
                     <span role="alert" style={{ gridColumn: 'span 2', display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, padding: '0 12px', borderRadius: 12, background: 'var(--sand)', color: 'var(--ink)', fontSize: 13, fontWeight: 600 }}>
@@ -175,6 +234,7 @@ export default function AddSongsDialog({ playlistIds, artistId, onClose }: { pla
               );
             })}
           </div>
+          )}
         </>
       )}
 
@@ -198,6 +258,12 @@ export default function AddSongsDialog({ playlistIds, artistId, onClose }: { pla
         <Icon name="info" />
         <span>{t('add.localNote')}</span>
       </p>
+      {narrow && (
+        <p className="note" style={{ marginTop: 10 }}>
+          <Icon name="phone" />
+          <span>{t('add.phoneNote')}</span>
+        </p>
+      )}
 
       <div className="dialog-actions" style={{ marginTop: 18, alignItems: 'center' }}>
         {flagged.some((r) => r.c.problem) && <span style={{ marginRight: 'auto', fontSize: 13, color: 'var(--sand)' }}>{t('add.fixFlagged')}</span>}

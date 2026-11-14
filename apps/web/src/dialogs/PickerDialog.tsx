@@ -4,11 +4,11 @@ import { useDialogs, type DialogSpec } from '../app/dialogs';
 import { useCatalog } from '../app/hooks';
 import { useT } from '../app/i18n';
 import { api, catalog } from '../app/services';
-import { useErrorText } from '../app/toasts';
+import { useErrorText, useToasts } from '../app/toasts';
 import { Alert, Dialog, SearchField } from '../components/common';
 import { Icon, type IconName } from '../components/Icon';
 
-type Spec = Extract<DialogSpec, { kind: 'addSongsToPlaylist' | 'addPlaylistsToGroup' | 'addToGroups' }>;
+type Spec = Extract<DialogSpec, { kind: 'addSongsToPlaylist' | 'addPlaylistsToGroup' | 'addToGroups' | 'addTracksToPlaylists' }>;
 
 interface Option {
   id: string;
@@ -21,6 +21,7 @@ interface Option {
 export default function PickerDialog({ spec, onClose }: { spec: Spec; onClose: () => void }) {
   const t = useT();
   const errorText = useErrorText();
+  const toasts = useToasts();
   const s = useCatalog();
   const [q, setQ] = useState('');
   const dialogs = useDialogs();
@@ -51,6 +52,21 @@ export default function PickerDialog({ spec, onClose }: { spec: Spec; onClose: (
         options: [...s.playlists.values()].sort((a, b) => a.name.localeCompare(b.name)).map<Option>((p) => ({ id: p.id, name: p.name, meta: t('count.songs', { n: playlistTracks(s, p.id).length }), already: inIt.has(p.id) })),
       };
     }
+    if (spec.kind === 'addTracksToPlaylists') {
+      // A playlist that already has every selected song is shown as such.
+      return {
+        title: t('select.addTitle', { n: spec.trackIds.length }),
+        sub: '',
+        alreadyLabel: t('select.hasAll'),
+        icon: 'playlist' as IconName,
+        options: [...s.playlists.values()]
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map<Option>((p) => {
+            const inIt = new Set(p.items.map((i) => i.track_id));
+            return { id: p.id, name: p.name, meta: t('count.songs', { n: playlistTracks(s, p.id).length }), already: spec.trackIds.every((id) => inIt.has(id)) };
+          }),
+      };
+    }
     const p = s.playlists.get(spec.playlistId);
     const inGroups = new Set(groupsOfPlaylist(s, spec.playlistId).map((g) => g.id));
     return {
@@ -75,6 +91,18 @@ export default function PickerDialog({ spec, onClose }: { spec: Spec; onClose: (
         const p = catalog.getState().playlists.get(spec.playlistId)!;
         const r = await api.mutate<{ playlist: Playlist }>('POST', `/me/playlists/${p.id}/songs`, { track_ids: ids, expected_revision: p.revision });
         catalog.upsertPlaylist(r.playlist);
+      } else if (spec.kind === 'addTracksToPlaylists') {
+        // Each playlist gets the selected songs it doesn't have yet, in their order.
+        for (const pid of ids) {
+          const p = catalog.getState().playlists.get(pid)!;
+          const inIt = new Set(p.items.map((i) => i.track_id));
+          const missing = spec.trackIds.filter((id) => !inIt.has(id));
+          if (!missing.length) continue;
+          const r = await api.mutate<{ playlist: Playlist }>('POST', `/me/playlists/${p.id}/songs`, { track_ids: missing, expected_revision: p.revision });
+          catalog.upsertPlaylist(r.playlist);
+        }
+        toasts.show(t('select.added', { n: ids.length }), { icon: 'check' });
+        spec.onDone?.();
       } else if (spec.kind === 'addPlaylistsToGroup') {
         const g = catalog.getState().groups.get(spec.groupId)!;
         const r = await api.mutate<{ group: Group }>('POST', `/me/groups/${g.id}/playlists`, { playlist_ids: ids, expected_revision: g.revision });
@@ -97,7 +125,7 @@ export default function PickerDialog({ spec, onClose }: { spec: Spec; onClose: (
 
   return (
     <Dialog title={title} onClose={onClose} width={580}>
-      <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--muted)' }}>{sub}</p>
+      {sub && <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--muted)' }}>{sub}</p>}
       <div style={{ marginTop: 16 }}>
         <SearchField label={t('common.search')} placeholder={t('common.search')} value={q} onChange={setQ} maxWidth={9999} />
       </div>
@@ -111,7 +139,9 @@ export default function PickerDialog({ spec, onClose }: { spec: Spec; onClose: (
             dialogs.open(
               spec.kind === 'addToGroups'
                 ? { kind: 'createGroup', returnTo: { kind: 'addToGroups', playlistId: spec.playlistId, picked: [...picked] } }
-                : { kind: 'createPlaylist', returnTo: { kind: 'addPlaylistsToGroup', groupId: spec.groupId, picked: [...picked] } },
+                : spec.kind === 'addTracksToPlaylists'
+                  ? { kind: 'createPlaylist', returnTo: { kind: 'addTracksToPlaylists', trackIds: spec.trackIds, picked: [...picked], onDone: spec.onDone } }
+                  : { kind: 'createPlaylist', returnTo: { kind: 'addPlaylistsToGroup', groupId: spec.groupId, picked: [...picked] } },
             )
           }
         >
