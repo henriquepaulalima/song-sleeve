@@ -29,6 +29,13 @@ services:
     volumes:
       - s3-data:/data
       - ./dev/s3.json:/etc/seaweedfs/s3.json:ro
+    # SeaweedFS starts master, volume and filer before the S3 API, which takes
+    # ~15s; `make infra` waits on this so `make api` never races it.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8333/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
 
   # Catches every email locally (password reset, password changed). UI on http://localhost:58025
   mailpit:
