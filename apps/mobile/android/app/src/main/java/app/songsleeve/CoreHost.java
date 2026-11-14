@@ -1,9 +1,16 @@
 package app.songsleeve;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
+import android.os.Environment;
+import android.os.StatFs;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -12,6 +19,17 @@ import java.lang.ref.WeakReference;
 import java.security.SecureRandom;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import org.json.JSONObject;
+
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import androidx.work.Constraints;
+import androidx.work.ExistingWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkManager;
 
 import app.songsleeve.gocore.mobile.Config;
 import app.songsleeve.gocore.mobile.Core;
@@ -54,7 +72,8 @@ final class CoreHost {
         c.setVersion(BuildConfig.VERSION_NAME);
         c.setOrigin("https://localhost");
         c.setDeviceLabel(Build.MANUFACTURER + " " + Build.MODEL);
-        core = Mobile.start(c, new Bridge(new Documents(app), new Vault(app)), key);
+        core = Mobile.start(c, new Bridge(app, new Documents(app), new Vault(app)), key);
+        watchNetwork(app);
         if (!pushToken.isEmpty()) core.setPushToken(pushToken);
         else PushService.fetchToken();
         return core;
@@ -78,20 +97,92 @@ final class CoreHost {
         if (core != null) core.setPushToken(pushToken);
     }
 
+    /** A new network or a change of metering lets downloads that waited for Wi-Fi start. */
+    private static void watchNetwork(Context app) {
+        ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
+        cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+            private Boolean metered;
+
+            @Override
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+                boolean m = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+                if (metered == null || metered != m) {
+                    metered = m;
+                    Core c = core;
+                    if (c != null) c.networkChanged();
+                }
+            }
+        });
+    }
+
+    /**
+     * Downloads wait for Wi-Fi or space (D-30): a catch-up runs once Android sees
+     * an unmetered network or enough storage, even with the app closed.
+     */
+    private static void scheduleWhenAllowed(Context app, String reason) {
+        Constraints.Builder c = new Constraints.Builder();
+        if ("waiting_wifi".equals(reason)) c.setRequiredNetworkType(NetworkType.UNMETERED);
+        else c.setRequiredNetworkType(NetworkType.CONNECTED).setRequiresStorageNotLow(true);
+        OneTimeWorkRequest work = new OneTimeWorkRequest.Builder(ReconcileWorker.class).setConstraints(c.build()).build();
+        WorkManager.getInstance(app).enqueueUniqueWork("song-sleeve-downloads-" + reason, ExistingWorkPolicy.KEEP, work);
+    }
+
+    /**
+     * The transfer notification needs permission on Android 13+: asked once, the
+     * first time a transfer starts while the app is open. Transfers run either way.
+     */
+    private static void askForNotificationsOnce(Context app) {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        android.content.SharedPreferences prefs = app.getSharedPreferences("song_sleeve_asked", Context.MODE_PRIVATE);
+        Activity a = activity.get();
+        if (a == null || a.isFinishing() || prefs.getBoolean("notifications", false)) return;
+        prefs.edit().putBoolean("notifications", true).apply();
+        new Handler(Looper.getMainLooper()).post(() -> ActivityCompat.requestPermissions(a, new String[] {Manifest.permission.POST_NOTIFICATIONS}, 71));
+    }
+
     /** The core's side: events to the page, questions to the user, documents, credentials. */
     private static final class Bridge implements Platform {
+        private final Context app;
         private final Documents docs;
         private final Vault vault;
 
-        Bridge(Documents docs, Vault vault) {
+        Bridge(Context app, Documents docs, Vault vault) {
+            this.app = app;
             this.docs = docs;
             this.vault = vault;
         }
 
         @Override
         public void emit(String name, String data) {
+            // Two events are for Android itself, not (only) the page.
+            try {
+                if ("transfers".equals(name)) {
+                    int active = new JSONObject(data).optInt("active");
+                    if (active > 0) askForNotificationsOnce(app);
+                    TransferService.update(app, active);
+                }
+                else if ("downloads_waiting".equals(name)) scheduleWhenAllowed(app, new JSONObject(data).optString("reason"));
+            } catch (Exception ignored) {
+            }
             Events e = events;
             if (e != null) e.emit(name, data);
+        }
+
+        @Override
+        public boolean metered() {
+            ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
+            return cm.isActiveNetworkMetered();
+        }
+
+        /** Free space on the device's own storage, where the Song Sleeve folder is. */
+        @Override
+        public long freeBytes() {
+            try {
+                return new StatFs(Environment.getExternalStorageDirectory().getPath()).getAvailableBytes();
+            } catch (Exception e) {
+                return Long.MAX_VALUE;
+            }
         }
 
         /** Asks on screen; with no screen (background work) the answer is "not now". */

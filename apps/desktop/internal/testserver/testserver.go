@@ -19,6 +19,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+var testDB string
+
+// ResetRateLimits starts fresh rate-limit windows in the test database, for tests
+// that sign in many times (the device and shell packages run at the same time
+// against the same database).
+func ResetRateLimits() {
+	ctx := context.Background()
+	if c, err := pgx.Connect(ctx, testDB); err == nil {
+		_, _ = c.Exec(ctx, `DELETE FROM rate_limit_buckets`)
+		c.Close(ctx)
+	}
+}
+
 // Main runs the tests against a fresh API process and exits. Accounts in
 // allowlist get cloud sync. baseURL receives the API root (…/api).
 func Main(m *testing.M, allowlist []string, baseURL *string) {
@@ -33,11 +46,8 @@ func Main(m *testing.M, allowlist []string, baseURL *string) {
 		panic(err)
 	}
 	conn.Close(ctx)
-	testDB := strings.Replace(base, "/songsleeve?", "/songsleeve_test?", 1)
-	if c, err := pgx.Connect(ctx, testDB); err == nil {
-		_, _ = c.Exec(ctx, `DELETE FROM rate_limit_buckets`)
-		c.Close(ctx)
-	}
+	testDB = strings.Replace(base, "/songsleeve?", "/songsleeve_test?", 1)
+	ResetRateLimits()
 
 	// SeaweedFS takes a few seconds after the container starts.
 	for i := 0; i < 60; i++ {

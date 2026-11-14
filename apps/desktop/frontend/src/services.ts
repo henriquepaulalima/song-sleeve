@@ -154,6 +154,8 @@ export function startSync(_deviceId: string, hooks: { onAccountChanged: () => vo
   };
   unsubscribe = [
     onShell('catalog', reload),
+    // Downloads finished or waiting for Wi-Fi or space change what the rows show.
+    onShell('folder', reload),
     onShell('connection', (d) => connection.set((d as { online: boolean }).online ? 'live' : 'offline')),
     onShell('progress', (d) => {
       const p = d as { id: string; confirmed: number; total: number };

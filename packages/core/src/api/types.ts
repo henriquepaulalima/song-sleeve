@@ -65,6 +65,8 @@ export interface DeviceInfo {
   sync_failure?: string | null;
   source_path?: string;
   downloaded?: boolean;
+  /** Android: why this synced song's file isn't downloaded yet (D-30). */
+  download_wait?: 'waiting_wifi' | 'low_storage';
 }
 
 export interface ArtistRef {

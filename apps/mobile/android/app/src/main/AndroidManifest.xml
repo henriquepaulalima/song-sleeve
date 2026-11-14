@@ -36,6 +36,12 @@
             </intent-filter>
         </service>
 
+        <!-- Uploads and downloads keep running with a notification (§9.5). -->
+        <service
+            android:name=".TransferService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
         <!-- Push hints: changes are available; the app catches up (§9.5). -->
         <service
             android:name=".PushService"
@@ -62,5 +68,10 @@
     <!-- Playback in the background with the media notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Metered or not (downloads wait for Wi-Fi by default, D-30). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The transfer notification (Android 13+ asks). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 </manifest>

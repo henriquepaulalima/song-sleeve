@@ -24,6 +24,8 @@ export interface ShellState {
   data_dir: string;
   os: string; // Go's GOOS: linux, windows
   crash: { enabled: boolean; dsn?: string; release: string; environment?: string; test?: boolean };
+  /** Android: download synced songs over mobile data (D-30); absent elsewhere. */
+  mobile_data?: boolean;
 }
 
 export async function local<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {

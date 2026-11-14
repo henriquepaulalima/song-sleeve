@@ -75,7 +75,10 @@ type Song struct {
 
 // Candidate is one file reviewed in the Add songs dialog before anything is saved.
 type Candidate struct {
-	Path       string `json:"path"`
+	Path string `json:"path"`
+	// FileName is the file's name as people see it (a path's base, or an Android
+	// document's display name; the path itself may be a content URI).
+	FileName   string `json:"file_name"`
 	Name       string `json:"name"`        // embedded title or the filename without its extension
 	ArtistHint string `json:"artist_hint"` // embedded artist or the part after a hyphen
 	Format     string `json:"format"`
@@ -170,8 +173,8 @@ func (l *Library) analyzeFile(path string) Candidate {
 	if !isURI(path) {
 		abs, _ = filepath.Abs(path)
 	}
-	c := Candidate{Path: abs}
 	base := fileName(abs)
+	c := Candidate{Path: abs, FileName: base}
 	c.Name = strings.TrimSuffix(base, filepath.Ext(base))
 	if l.InsideSongSleeve(abs) {
 		c.Problem = ErrInSongSleeveFolder.Error()

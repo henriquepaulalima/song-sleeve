@@ -14,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,6 +51,12 @@ type install struct {
 // Song Sleeve folder), registering it if needed.
 func newInstall(t *testing.T, email string) *install {
 	t.Helper()
+	return newInstallWith(t, email, nil)
+}
+
+// newInstallWith is newInstall with the device's platform hooks set by opts.
+func newInstallWith(t *testing.T, email string, opts func(*Config)) *install {
+	t.Helper()
 	root := t.TempDir()
 	c := api.New(baseURL, "desktop", "0.1.0")
 	ctx := context.Background()
@@ -74,7 +82,11 @@ func newInstall(t *testing.T, email string) *install {
 	}
 	lib := library.New(db, sleeve)
 	in := &install{t: t, db: db, lib: lib, dir: dir, api: c, me: &auth.Account, music: filepath.Join(root, "Music"), ctx: ctx}
-	in.dev = New(Config{DB: db, Library: lib, Dir: dir, API: c, Me: func() *api.Me { return in.me }, TempDir: filepath.Join(root, "data", "tmp")})
+	cfg := Config{DB: db, Library: lib, Dir: dir, API: c, Me: func() *api.Me { return in.me }, TempDir: filepath.Join(root, "data", "tmp")}
+	if opts != nil {
+		opts(&cfg)
+	}
+	in.dev = New(cfg)
 	in.dev.Start(ctx)
 	t.Cleanup(in.dev.Stop)
 	in.reconcile()
@@ -501,5 +513,60 @@ func TestLogoutCancelsRunningSyncs(t *testing.T) {
 	}
 	if got, _ := a.lib.Song(a.ctx, s2.ID); got.SyncState == "queued" {
 		t.Fatal("a removed account's sync was requeued")
+	}
+}
+
+// Android's download rules (D-30): while the gate says no, missing mirrors wait
+// as Needs download with the reason; once it allows, the next reconciliation
+// downloads them. The platform hears the transfers come and go.
+func TestDownloadsWaitForTheGate(t *testing.T) {
+	testserver.ResetRateLimits()
+	a := newInstall(t, syncUser)
+	song := a.importWAV("Gate - Lane Ivory.wav", 2, 0x21, "")
+	if _, err := a.dev.QueueSync(a.ctx, []string{song.ID}); err != nil {
+		t.Fatal(err)
+	}
+	var trackID string
+	a.waitFor("sync to finish", func() bool {
+		tracks, _ := a.db.Tracks(a.ctx)
+		for _, tr := range tracks {
+			if tr.Name == "Gate - Lane Ivory" && tr.State == "ready" {
+				trackID = tr.ID
+				return true
+			}
+		}
+		return false
+	})
+
+	testserver.ResetRateLimits()
+	var gate atomic.Value
+	gate.Store("waiting_wifi")
+	var mu sync.Mutex
+	maxActive, lastActive := 0, -1
+	b := newInstallWith(t, syncUser, func(c *Config) {
+		c.DownloadGate = func() string { return gate.Load().(string) }
+		c.OnTransfers = func(n int) {
+			mu.Lock()
+			maxActive, lastActive = max(maxActive, n), n
+			mu.Unlock()
+		}
+	})
+	if p, _ := b.dev.PlayablePath(b.ctx, trackID); p != "" {
+		t.Fatal("downloaded while waiting for Wi-Fi")
+	}
+	var readiness, detail string
+	if err := b.db.QueryRowContext(b.ctx, `SELECT readiness, coalesce(detail, '') FROM synced_files WHERE track_id = ?`, trackID).Scan(&readiness, &detail); err != nil || readiness != "needs_download" || detail != "waiting_wifi" {
+		t.Fatalf("waiting song: %q %q %v", readiness, detail, err)
+	}
+
+	gate.Store("")
+	b.reconcile()
+	if p, _ := b.dev.PlayablePath(b.ctx, trackID); p == "" {
+		t.Fatal("not downloaded once allowed")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if maxActive < 1 || lastActive != 0 {
+		t.Fatalf("transfers reported: max %d, last %d", maxActive, lastActive)
 	}
 }

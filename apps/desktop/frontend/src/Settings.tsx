@@ -59,6 +59,33 @@ function CodecCard() {
 }
 
 /** Send crash reports (D-35, designs/WebSettings): on by default. */
+/** Android: downloads wait for Wi-Fi unless this is on (D-30). */
+function MobileDataSwitch({ on }: { on: boolean }) {
+  const t = useI18n().t;
+  const toasts = useToasts();
+  const [busy, setBusy] = useState(false);
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      await local('PUT', '/settings', { mobile_data: !on });
+      await refreshShellState();
+    } catch (e) {
+      toasts.error(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 16 }}>
+      <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
+        <span style={{ fontSize: 15, fontWeight: 600 }}>{t('settings.mobileData')}</span>
+        <span style={{ fontSize: 13, color: 'var(--muted-2)' }}>{t('settings.mobileDataSub')}</span>
+      </span>
+      <SyncSwitch checked={on} busy={busy} label={t('settings.mobileData')} onToggle={() => void toggle()} />
+    </div>
+  );
+}
+
 function CrashSwitch() {
   const t = useI18n().t;
   const toasts = useToasts();
@@ -252,6 +279,7 @@ export default function Settings() {
                 <span>{checkError}</span>
               </p>
             )}
+            {st?.mobile_data !== undefined && <MobileDataSwitch on={st.mobile_data} />}
             <div style={{ marginTop: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-primary btn-md" disabled={checking} onClick={() => void check()}>
                 <Icon name="retry" size={18} />

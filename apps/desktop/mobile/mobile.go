@@ -45,6 +45,10 @@ type Platform interface {
 	FileCanonical(name string) string
 	// FolderLabel is where the Song Sleeve folder is, for people ("" until chosen).
 	FolderLabel() string
+	// Metered reports whether the network is metered (mobile data); FreeBytes is
+	// the free space of the storage the folder is on. Android's download rules (D-30).
+	Metered() bool
+	FreeBytes() int64
 
 	// Credentials, encrypted with an Android Keystore key (§7.12). VaultGet returns
 	// "" for a missing key.
@@ -95,6 +99,8 @@ func Start(c *Config, p Platform, key string) (*Core, error) {
 		DeviceLabel: c.DeviceLabel, Platform: "android",
 		Vault:       vault{p: p},
 		FolderLabel: p.FolderLabel,
+		Metered:     p.Metered,
+		FreeBytes:   p.FreeBytes,
 		Hooks: shell.Hooks{
 			Emit: func(name string, data any) {
 				b, _ := json.Marshal(data)
@@ -129,6 +135,10 @@ func (c *Core) Reconcile(timeoutMs int64) error {
 	defer cancel()
 	return c.sh.ReconcileNow(ctx)
 }
+
+// NetworkChanged tells the core the network or the free storage changed, so
+// downloads that waited for Wi-Fi or space can start.
+func (c *Core) NetworkChanged() { c.sh.NetworkChanged() }
 
 // Port is the loopback port the page calls (http://127.0.0.1:Port).
 func (c *Core) Port() int { return c.ln.Addr().(*net.TCPAddr).Port }

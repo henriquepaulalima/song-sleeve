@@ -91,7 +91,9 @@ export type SongStatus =
   | { kind: 'queued' }
   | { kind: 'failed'; reason: string | null }
   | { kind: 'relink' }
-  | { kind: 'changed' };
+  | { kind: 'changed' }
+  // Android: a synced song whose file waits for Wi-Fi or space (D-30).
+  | { kind: 'needsDownload'; reason: 'waiting_wifi' | 'low_storage' };
 
 export function isLocalTrack(t: Track | undefined): boolean {
   return !!t?.device?.local;
@@ -117,6 +119,7 @@ export function songStatus(t: Track, progress?: SyncProgress): SongStatus {
     if (op.kind === 'delete') return { kind: 'waiting' };
   }
   if (t.metadata_suggestion) return { kind: 'attention' };
+  if (d?.download_wait) return { kind: 'needsDownload', reason: d.download_wait };
   return { kind: 'synced' };
 }
 

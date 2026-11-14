@@ -6,4 +6,9 @@
     <string name="custom_url_scheme">app.songsleeve</string>
     <string name="confirm_delete">Delete</string>
     <string name="confirm_keep">Keep for now</string>
+    <string name="transfers_channel">Song transfers</string>
+    <plurals name="transfers_title">
+        <item quantity="one">Transferring %d song…</item>
+        <item quantity="other">Transferring %d songs…</item>
+    </plurals>
 </resources>

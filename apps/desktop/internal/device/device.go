@@ -54,6 +54,13 @@ type Config struct {
 	// exists. Development only (SONG_SLEEVE_DEV_SYNC_DELAY in dev builds), to try
 	// what happens mid-sync on a fast local network.
 	SyncDelay time.Duration
+	// DownloadGate, when set, is asked before each download: "" lets it run, a
+	// reason ("waiting_wifi", "low_storage") holds the rest as Needs download
+	// with that reason (Android, D-30). They run at a later reconciliation.
+	DownloadGate func() string
+	// OnTransfers, when set, hears how many uploads and downloads are running, so
+	// the platform can keep the app alive while they do (Android, §9.5).
+	OnTransfers func(active int)
 }
 
 type Device struct {
@@ -74,6 +81,20 @@ type Device struct {
 	wg        sync.WaitGroup
 	runningMu sync.Mutex
 	running   map[string]context.CancelFunc // local song ID → running sync
+
+	transfersMu sync.Mutex
+	transfers   int // uploads and downloads running now
+}
+
+// transfer counts one upload or download in or out and tells the platform.
+func (d *Device) transfer(delta int) {
+	d.transfersMu.Lock()
+	d.transfers += delta
+	n := d.transfers
+	d.transfersMu.Unlock()
+	if d.cfg.OnTransfers != nil {
+		d.cfg.OnTransfers(n)
+	}
 }
 
 func New(cfg Config) *Device {
@@ -455,9 +476,17 @@ func (d *Device) markNeedsDownload(ctx context.Context, list []songsdir.Expected
 // counting, SHA-256 check, atomic install — or staging when the song is pinned.
 func (d *Device) downloadMissing(ctx context.Context, list []songsdir.Expected) int {
 	n := 0
-	for _, e := range list {
+	for i, e := range list {
 		if ctx.Err() != nil {
 			break
+		}
+		if d.cfg.DownloadGate != nil {
+			if reason := d.cfg.DownloadGate(); reason != "" {
+				// The rest waits for Wi-Fi or space; the next reconciliation resumes.
+				d.markNeedsDownload(ctx, list[i:], reason)
+				d.lis.FolderChanged()
+				break
+			}
 		}
 		t, err := d.trackForContent(ctx, e.ContentID)
 		if err != nil || t == nil {
@@ -466,7 +495,9 @@ func (d *Device) downloadMissing(ctx context.Context, list []songsdir.Expected) 
 		_, _ = d.db.ExecContext(ctx, `
 			INSERT INTO synced_files (track_id, readiness) VALUES (?, 'downloading')
 			ON CONFLICT (track_id) DO UPDATE SET readiness = CASE WHEN synced_files.readiness IN ('pending_apply', 'cleanup_pending') THEN synced_files.readiness ELSE 'downloading' END`, t.ID)
+		d.transfer(1)
 		tmp, err := d.download(ctx, e)
+		d.transfer(-1)
 		if err != nil {
 			slog.Warn("download failed", "track", t.ID, "error", err)
 			d.markNeedsDownload(ctx, []songsdir.Expected{e}, "download_failed")

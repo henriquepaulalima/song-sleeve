@@ -37,6 +37,9 @@ type DeviceInfo struct {
 	SyncFailure *string `json:"sync_failure,omitempty"`
 	SourcePath  string  `json:"source_path,omitempty"`
 	Downloaded  bool    `json:"downloaded,omitempty"`
+	// DownloadWait says why a synced song's file isn't here yet when it waits on
+	// this device (Android, D-30): "waiting_wifi" or "low_storage".
+	DownloadWait string `json:"download_wait,omitempty"`
 }
 
 type catalogTrack struct {
@@ -82,11 +85,15 @@ func (a *account) catalog(ctx context.Context) (*catalogDoc, error) {
 	if err != nil {
 		return nil, err
 	}
+	waits, err := a.downloadWaits(ctx)
+	if err != nil {
+		return nil, err
+	}
 	doc := &catalogDoc{Tracks: make([]catalogTrack, 0, len(items))}
 	localArtists := map[string]string{}
 	for _, it := range items {
 		if it.Track != nil {
-			doc.Tracks = append(doc.Tracks, catalogTrack{Track: *it.Track, Device: DeviceInfo{Downloaded: files[it.ID]}})
+			doc.Tracks = append(doc.Tracks, catalogTrack{Track: *it.Track, Device: DeviceInfo{Downloaded: files[it.ID], DownloadWait: waits[it.ID]}})
 			continue
 		}
 		t := songTrack(it.Song)
@@ -147,6 +154,24 @@ func (a *account) mergedPlaylist(ctx context.Context, p api.Playlist) (*api.Play
 		out.Items = append(out.Items, api.PlaylistItem{TrackID: id, Position: it.Position})
 	}
 	return &out, nil
+}
+
+// downloadWaits lists synced songs whose download waits for Wi-Fi or space.
+func (a *account) downloadWaits(ctx context.Context) (map[string]string, error) {
+	rows, err := a.db.QueryContext(ctx, `SELECT track_id, detail FROM synced_files WHERE readiness = 'needs_download' AND detail IN ('waiting_wifi', 'low_storage')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, detail string
+		if err := rows.Scan(&id, &detail); err != nil {
+			return nil, err
+		}
+		out[id] = detail
+	}
+	return out, rows.Err()
 }
 
 func (a *account) downloaded(ctx context.Context) (map[string]bool, error) {

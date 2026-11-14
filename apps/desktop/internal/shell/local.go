@@ -368,6 +368,8 @@ type stateDoc struct {
 	DataDir  string            `json:"data_dir"`
 	OS       string            `json:"os"`
 	Crash    crashDoc          `json:"crash"`
+	// MobileData is the Android setting (D-30); absent where it doesn't apply.
+	MobileData *bool `json:"mobile_data,omitempty"`
 }
 
 // crashDoc lets the page set up its crash reporting the same way as the shell.
@@ -389,6 +391,12 @@ func (s *Shell) serveLocal(w http.ResponseWriter, r *http.Request) {
 	if path == "/state" {
 		doc := stateDoc{Online: s.online.Load(), Version: s.cfg.Version, MediaURL: s.media.base(), Keyring: s.creds.Keyring, DataDir: s.cfg.DataDir, OS: runtime.GOOS,
 			Crash: crashDoc{Enabled: s.CrashReports(), DSN: s.cfg.SentryDSN, Release: s.cfg.Version, Environment: s.cfg.Environment, Test: s.cfg.CrashTest}}
+		if s.cfg.Metered != nil {
+			s.mu.Lock()
+			v := s.st.MobileData
+			s.mu.Unlock()
+			doc.MobileData = &v
+		}
 		if a := s.current(); a != nil {
 			doc.SignedIn = true
 			doc.Me = a.Me()
@@ -408,14 +416,23 @@ func (s *Shell) serveLocal(w http.ResponseWriter, r *http.Request) {
 	if path == "/settings" && r.Method == "PUT" {
 		var req struct {
 			CrashReports *bool `json:"crash_reports"`
+			MobileData   *bool `json:"mobile_data"`
 		}
-		if err := decode(r, &req); err != nil || req.CrashReports == nil {
+		if err := decode(r, &req); err != nil || (req.CrashReports == nil && req.MobileData == nil) {
 			writeErr(w, 400, "invalid_request", "Invalid body.")
 			return
 		}
-		if err := s.setCrashReports(*req.CrashReports); err != nil {
-			writeErr(w, 500, "internal", err.Error())
-			return
+		if req.CrashReports != nil {
+			if err := s.setCrashReports(*req.CrashReports); err != nil {
+				writeErr(w, 500, "internal", err.Error())
+				return
+			}
+		}
+		if req.MobileData != nil {
+			if err := s.setMobileData(*req.MobileData); err != nil {
+				writeErr(w, 500, "internal", err.Error())
+				return
+			}
 		}
 		w.WriteHeader(204)
 		return

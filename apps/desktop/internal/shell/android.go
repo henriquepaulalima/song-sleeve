@@ -9,6 +9,8 @@ import (
 	"github.com/henriquepaulalima/song-sleeve/desktop/internal/api"
 )
 
+// Android pieces of the shell: push hints and the download rules.
+
 // Push hints (Android, §9.5). The platform hands the shell its push token; the
 // shell registers it for the signed-in account and again after every sign-in, so
 // the server can wake this device when changes are available. A push only leads
@@ -72,4 +74,51 @@ func (s *Shell) ReconcileNow(ctx context.Context) error {
 		return nil
 	}
 	return err
+}
+
+// Android's download rules (D-30) --------------------------------------------
+
+// minFreeBytes is the free storage below which downloads pause.
+const minFreeBytes = 1 << 30
+
+// downloadGate tells the device whether a download may start now. When it can't,
+// the platform hears why ("downloads_waiting"), so it can wake the app once
+// Wi-Fi or space is back even if the app is closed.
+func (s *Shell) downloadGate() string {
+	reason := ""
+	if s.cfg.Metered != nil && s.cfg.Metered() {
+		s.mu.Lock()
+		allowed := s.st.MobileData
+		s.mu.Unlock()
+		if !allowed {
+			reason = "waiting_wifi"
+		}
+	}
+	if reason == "" && s.cfg.FreeBytes != nil && s.cfg.FreeBytes() < minFreeBytes {
+		reason = "low_storage"
+	}
+	if reason != "" {
+		s.emit("downloads_waiting", map[string]string{"reason": reason})
+	}
+	return reason
+}
+
+// setMobileData saves the setting; turning it on starts waiting downloads.
+func (s *Shell) setMobileData(on bool) error {
+	s.mu.Lock()
+	s.st.MobileData = on
+	err := s.saveState()
+	s.mu.Unlock()
+	if err == nil && on {
+		s.NetworkChanged()
+	}
+	return err
+}
+
+// NetworkChanged is called by the platform when the network or the storage
+// changes: downloads that waited may run now.
+func (s *Shell) NetworkChanged() {
+	if a := s.current(); a != nil {
+		a.reconcileSoon()
+	}
 }

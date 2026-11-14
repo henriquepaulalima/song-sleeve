@@ -69,6 +69,11 @@ type Config struct {
 	// FolderLabel, when set, says where the Song Sleeve folder is for people
 	// (Android: SleeveRoot is a document tree, not a path).
 	FolderLabel func() string
+	// Metered and FreeBytes, when set, apply Android's download rules (D-30):
+	// downloads wait for an unmetered network unless the setting allows mobile
+	// data, and pause below 1 GB of free storage.
+	Metered   func() bool
+	FreeBytes func() int64
 	// SyncDelay: see device.Config. Development builds only.
 	SyncDelay time.Duration
 	// Crash reporting (internal/crash): the page reports through the shell when a
@@ -88,13 +93,16 @@ type state struct {
 	Purges map[string]string `json:"purges,omitempty"`
 	// CrashReports is the Settings switch (D-35); nil means on, the default.
 	CrashReports *bool `json:"crash_reports,omitempty"`
+	// MobileData lets Android download synced songs on a metered network (D-30);
+	// off by default.
+	MobileData bool `json:"mobile_data,omitempty"`
 }
 
 type Shell struct {
-	cfg    Config
+	cfg Config
 	// pushToken is the platform's push token (Android), "" without one.
 	pushToken string
-	client *api.Client
+	client    *api.Client
 	// cleanup asks about account deletions with the cleanup credential alone,
 	// never with a session token, whichever account it's about.
 	cleanup *api.Client
@@ -335,7 +343,8 @@ func (s *Shell) startAccount(me api.Me) error {
 	a.dev = device.New(device.Config{
 		DB: db, Library: lib, Dir: songs, API: s.client, Me: a.Me,
 		Listener: &listener{s: s, a: a}, TempDir: filepath.Join(dir, "tmp"), OtherAccountFolders: others,
-		SyncDelay: s.cfg.SyncDelay,
+		SyncDelay: s.cfg.SyncDelay, DownloadGate: s.downloadGate,
+		OnTransfers: func(n int) { s.emit("transfers", map[string]int{"active": n}) },
 	})
 	s.saveMe(a)
 	s.mu.Lock()

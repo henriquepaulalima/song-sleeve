@@ -209,7 +209,9 @@ func (d *Device) worker(ctx context.Context) {
 		d.runningMu.Lock()
 		d.running[songID] = cancel
 		d.runningMu.Unlock()
+		d.transfer(1)
 		d.runSync(runCtx, workID, songID, w)
+		d.transfer(-1)
 		cancel()
 		d.runningMu.Lock()
 		delete(d.running, songID)

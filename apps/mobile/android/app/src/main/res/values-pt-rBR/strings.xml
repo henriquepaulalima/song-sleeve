@@ -2,4 +2,9 @@
 <resources>
     <string name="confirm_delete">Excluir</string>
     <string name="confirm_keep">Manter por enquanto</string>
+    <string name="transfers_channel">Transferências de músicas</string>
+    <plurals name="transfers_title">
+        <item quantity="one">Transferindo %d música…</item>
+        <item quantity="other">Transferindo %d músicas…</item>
+    </plurals>
 </resources>
