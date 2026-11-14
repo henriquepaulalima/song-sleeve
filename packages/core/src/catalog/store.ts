@@ -42,7 +42,7 @@ export interface TrackChange {
   after?: Track;
 }
 
-const emptyPrefs: Preferences = { songs: true, playlists: true, groups: true, revision: 0 };
+const emptyPrefs: Preferences = { songs: true, playlists: true, groups: true, songs_sort: 'custom', revision: 0 };
 
 export class CatalogStore {
   private state: CatalogState = {

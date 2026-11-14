@@ -144,23 +144,41 @@ func (h *Handlers) RenamePlaylist(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
-	raw, err := bindStrict(c, "name", "expected_revision")
+	raw, err := bindStrict(c, "name", "sort", "expected_revision")
 	if err != nil {
 		httpx.Fail(c, err)
 		return
 	}
 	mutations.Run(c, h.d, func(ctx context.Context, tx pgx.Tx, s *httpx.Session) (mutations.Result, error) {
-		name, err := fields.Name("name", str(raw, "name"), fields.MaxPlaylistName)
-		if err != nil {
-			return mutations.Result{}, err
+		// A rename, a new sort (how the playlist is shown), or both; a field left out stays.
+		_, hasName := raw["name"]
+		_, hasSort := raw["sort"]
+		if !hasName && !hasSort {
+			return mutations.Result{}, apperr.Field("name", "required")
+		}
+		var name, sort *string
+		if hasName {
+			n, err := fields.Name("name", str(raw, "name"), fields.MaxPlaylistName)
+			if err != nil {
+				return mutations.Result{}, err
+			}
+			name = &n
+		}
+		if hasSort {
+			v := str(raw, "sort")
+			if !Sorts[v] {
+				return mutations.Result{}, apperr.Field("sort", "invalid")
+			}
+			sort = &v
 		}
 		exp, err := revision(raw)
 		if err != nil {
 			return mutations.Result{}, err
 		}
 		var rev int64
-		err = tx.QueryRow(ctx, `UPDATE playlists SET name = $4, revision = revision + 1 WHERE user_id = $1 AND id = $2 AND revision = $3 RETURNING revision`,
-			s.UserID, id, exp, name).Scan(&rev)
+		err = tx.QueryRow(ctx, `UPDATE playlists SET name = COALESCE($4, name), sort = COALESCE($5, sort), revision = revision + 1
+			WHERE user_id = $1 AND id = $2 AND revision = $3 RETURNING revision`,
+			s.UserID, id, exp, name, sort).Scan(&rev)
 		if db.IsNoRows(err) {
 			return mutations.Result{}, h.revisionOrMissing(ctx, tx, "playlists", s.UserID, id)
 		}

@@ -50,6 +50,7 @@ type PlaylistItem struct {
 type Playlist struct {
 	ID        string         `json:"id"`
 	Name      string         `json:"name"`
+	Sort      string         `json:"sort"`
 	Revision  int64          `json:"revision"`
 	CreatedAt time.Time      `json:"created_at"`
 	Items     []PlaylistItem `json:"items"`
@@ -69,10 +70,11 @@ type Group struct {
 }
 
 type Preferences struct {
-	Songs     bool  `json:"songs"`
-	Playlists bool  `json:"playlists"`
-	Groups    bool  `json:"groups"`
-	Revision  int64 `json:"revision"`
+	Songs     bool   `json:"songs"`
+	Playlists bool   `json:"playlists"`
+	Groups    bool   `json:"groups"`
+	SongsSort string `json:"songs_sort"`
+	Revision  int64  `json:"revision"`
 }
 
 type Scope struct {

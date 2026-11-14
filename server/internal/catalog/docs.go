@@ -56,6 +56,7 @@ type PlaylistItem struct {
 type Playlist struct {
 	ID        uuid.UUID      `json:"id"`
 	Name      string         `json:"name"`
+	Sort      string         `json:"sort"`
 	Revision  int64          `json:"revision"`
 	CreatedAt time.Time      `json:"created_at"`
 	Items     []PlaylistItem `json:"items"`
@@ -75,11 +76,16 @@ type Group struct {
 }
 
 type Preferences struct {
-	Songs     bool  `json:"songs"`
-	Playlists bool  `json:"playlists"`
-	Groups    bool  `json:"groups"`
-	Revision  int64 `json:"revision"`
+	Songs     bool   `json:"songs"`
+	Playlists bool   `json:"playlists"`
+	Groups    bool   `json:"groups"`
+	SongsSort string `json:"songs_sort"`
+	Revision  int64  `json:"revision"`
 }
+
+// Sorts are how a list of songs is shown (Songs, a playlist); "custom" is the
+// saved order. Never a change to that order.
+var Sorts = map[string]bool{"custom": true, "name_asc": true, "name_desc": true, "artist_asc": true, "artist_desc": true, "duration_asc": true, "duration_desc": true}
 
 type Scope struct {
 	ID           uuid.UUID  `json:"id"`
@@ -195,7 +201,7 @@ func LoadArtists(ctx context.Context, q db.Querier, userID uuid.UUID, ids []uuid
 
 func LoadPlaylists(ctx context.Context, q db.Querier, userID uuid.UUID, ids []uuid.UUID) ([]*Playlist, error) {
 	rows, err := q.Query(ctx, `
-		SELECT p.id, p.name, p.revision, p.created_at,
+		SELECT p.id, p.name, p.sort, p.revision, p.created_at,
 		       COALESCE((SELECT json_agg(json_build_object('track_id', i.track_id, 'position', i.position) ORDER BY i.position COLLATE "C", i.track_id)
 		                 FROM playlist_items i WHERE i.playlist_id = p.id), '[]')
 		FROM playlists p WHERE p.user_id = $1 AND ($2::uuid[] IS NULL OR p.id = ANY($2))
@@ -208,7 +214,7 @@ func LoadPlaylists(ctx context.Context, q db.Querier, userID uuid.UUID, ids []uu
 	for rows.Next() {
 		var p Playlist
 		var items []byte
-		if err := rows.Scan(&p.ID, &p.Name, &p.Revision, &p.CreatedAt, &items); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Sort, &p.Revision, &p.CreatedAt, &items); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(items, &p.Items); err != nil {
@@ -247,10 +253,10 @@ func LoadGroups(ctx context.Context, q db.Querier, userID uuid.UUID, ids []uuid.
 
 func LoadPreferences(ctx context.Context, q db.Querier, userID uuid.UUID) (*Preferences, error) {
 	var p Preferences
-	err := q.QueryRow(ctx, `SELECT songs, playlists, groups, revision FROM library_view_preferences WHERE user_id = $1`, userID).
-		Scan(&p.Songs, &p.Playlists, &p.Groups, &p.Revision)
+	err := q.QueryRow(ctx, `SELECT songs, playlists, groups, songs_sort, revision FROM library_view_preferences WHERE user_id = $1`, userID).
+		Scan(&p.Songs, &p.Playlists, &p.Groups, &p.SongsSort, &p.Revision)
 	if db.IsNoRows(err) {
-		return &Preferences{Songs: true, Playlists: true, Groups: true}, nil
+		return &Preferences{Songs: true, Playlists: true, Groups: true, SongsSort: "custom"}, nil
 	}
 	return &p, err
 }

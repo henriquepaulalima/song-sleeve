@@ -531,6 +531,38 @@ func TestPlaylistsAndOrder(t *testing.T) {
 	if r := c.mutate("PUT", "/me/preferences/library-view", map[string]any{"songs": false, "playlists": false, "groups": false, "expected_revision": prefs["revision"]}); r.code() != "invalid_field" {
 		t.Fatalf("library filter with nothing on: %s", r.Raw)
 	}
+	if r := c.mutate("PUT", "/me/preferences/library-view", map[string]any{"songs": true, "playlists": true, "groups": true, "songs_sort": "random", "expected_revision": prefs["revision"]}); r.code() != "invalid_field" {
+		t.Fatalf("unknown songs sort accepted: %s", r.Raw)
+	}
+	set := expect(t, c.mutate("PUT", "/me/preferences/library-view", map[string]any{"songs": true, "playlists": true, "groups": true, "songs_sort": "artist_desc", "expected_revision": prefs["revision"]}), 200)["preferences"].(map[string]any)
+	// A client that doesn't know the sort leaves it as it is.
+	kept := expect(t, c.mutate("PUT", "/me/preferences/library-view", map[string]any{"songs": true, "playlists": true, "groups": true, "expected_revision": set["revision"]}), 200)["preferences"].(map[string]any)
+	if set["songs_sort"] != "artist_desc" || kept["songs_sort"] != "artist_desc" {
+		t.Fatalf("songs sort: %v then %v", set, kept)
+	}
+}
+
+func TestPlaylistSort(t *testing.T) {
+	c := signIn(t, owner)
+	p := expect(t, c.mutate("POST", "/me/playlists", map[string]any{"name": "Sorted"}), 201)["playlist"].(map[string]any)
+	if p["sort"] != "custom" {
+		t.Fatalf("new playlist sort: %v", p["sort"])
+	}
+	if r := c.mutate("PATCH", "/me/playlists/"+p["id"].(string), map[string]any{"sort": "loudest", "expected_revision": p["revision"]}); r.code() != "invalid_field" {
+		t.Fatalf("unknown sort accepted: %s", r.Raw)
+	}
+	if r := c.mutate("PATCH", "/me/playlists/"+p["id"].(string), map[string]any{"expected_revision": p["revision"]}); r.code() != "invalid_field" {
+		t.Fatalf("empty change accepted: %s", r.Raw)
+	}
+	s := expect(t, c.mutate("PATCH", "/me/playlists/"+p["id"].(string), map[string]any{"sort": "duration_asc", "expected_revision": p["revision"]}), 200)["playlist"].(map[string]any)
+	if s["sort"] != "duration_asc" || s["name"] != "Sorted" {
+		t.Fatalf("sort change: %v", s)
+	}
+	r := expect(t, c.mutate("PATCH", "/me/playlists/"+p["id"].(string), map[string]any{"name": "Renamed", "expected_revision": s["revision"]}), 200)["playlist"].(map[string]any)
+	if r["sort"] != "duration_asc" {
+		t.Fatalf("a rename reset the sort: %v", r)
+	}
+	expect(t, c.mutate("DELETE", "/me/playlists/"+p["id"].(string), nil), 200)
 }
 
 // useTestDatabase points DATABASE_URL at songsleeve_test (or TEST_DATABASE_URL),

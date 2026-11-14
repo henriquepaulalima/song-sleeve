@@ -82,6 +82,8 @@ export interface Artist {
 export interface Playlist {
   id: string;
   name: string;
+  /** How the playlist is shown (sort.ts); missing from older servers. */
+  sort?: string;
   revision: number;
   created_at: string;
   items: { track_id: string; position: string }[];
@@ -99,6 +101,8 @@ export interface Preferences {
   songs: boolean;
   playlists: boolean;
   groups: boolean;
+  /** How Songs is shown (sort.ts); missing from older servers. */
+  songs_sort?: string;
   revision: number;
 }
 

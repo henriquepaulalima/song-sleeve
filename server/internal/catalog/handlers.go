@@ -273,13 +273,16 @@ func (h *Handlers) GetPreferences(c *gin.Context) {
 }
 
 type preferencesRequest struct {
-	Songs            bool  `json:"songs"`
-	Playlists        bool  `json:"playlists"`
-	Groups           bool  `json:"groups"`
-	ExpectedRevision int64 `json:"expected_revision"`
+	Songs     bool `json:"songs"`
+	Playlists bool `json:"playlists"`
+	Groups    bool `json:"groups"`
+	// Optional: left out (older clients), the saved sort stays.
+	SongsSort        *string `json:"songs_sort"`
+	ExpectedRevision int64   `json:"expected_revision"`
 }
 
-// PutPreferences saves the Library type filter; at least one type stays on (R-ORG-7).
+// PutPreferences saves the Library type filter, at least one type on (R-ORG-7), and
+// how Songs is sorted.
 func (h *Handlers) PutPreferences(c *gin.Context) {
 	var req preferencesRequest
 	if err := httpx.Bind(c, &req); err != nil {
@@ -290,12 +293,16 @@ func (h *Handlers) PutPreferences(c *gin.Context) {
 		httpx.Fail(c, apperr.Field("preferences", "at_least_one"))
 		return
 	}
+	if req.SongsSort != nil && !Sorts[*req.SongsSort] {
+		httpx.Fail(c, apperr.Field("songs_sort", "invalid"))
+		return
+	}
 	mutations.Run(c, h.d, func(ctx context.Context, tx pgx.Tx, s *httpx.Session) (mutations.Result, error) {
 		var rev int64
 		err := tx.QueryRow(ctx, `
-			UPDATE library_view_preferences SET songs = $3, playlists = $4, groups = $5, revision = revision + 1
+			UPDATE library_view_preferences SET songs = $3, playlists = $4, groups = $5, songs_sort = COALESCE($6, songs_sort), revision = revision + 1
 			WHERE user_id = $1 AND revision = $2 RETURNING revision`,
-			s.UserID, req.ExpectedRevision, req.Songs, req.Playlists, req.Groups).Scan(&rev)
+			s.UserID, req.ExpectedRevision, req.Songs, req.Playlists, req.Groups, req.SongsSort).Scan(&rev)
 		if db.IsNoRows(err) {
 			return mutations.Result{}, apperr.New(apperr.RevisionConflict, "This changed on another device.")
 		}

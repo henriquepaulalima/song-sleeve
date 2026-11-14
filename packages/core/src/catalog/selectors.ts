@@ -1,5 +1,6 @@
 import type { Artist, Group, Playlist, Track } from '../api/types';
 import type { CatalogState, SyncProgress } from './store';
+import { asListSort, sortTracks } from '../sort';
 
 const byPosition = (a: { position: string; id: string }, b: { position: string; id: string }) =>
   a.position !== b.position ? (a.position < b.position ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -27,9 +28,23 @@ export function groupPlaylists(s: CatalogState, groupId: string): Playlist[] {
     .filter((p): p is Playlist => !!p);
 }
 
-/** A group's queue: its playlists in group order, songs in playlist order, each song once. */
+/** Songs as the Songs page shows them: the library order, or the account's sort. */
+export function librarySongs(s: CatalogState): Track[] {
+  return sortTracks(libraryOrder(s), asListSort(s.preferences.songs_sort), (t) => artistOf(s, t));
+}
+
+/** A playlist's songs as its page shows them: its order, or its sort. */
+export function playlistSongs(s: CatalogState, playlistId: string): Track[] {
+  return sortTracks(playlistTracks(s, playlistId), asListSort(s.playlists.get(playlistId)?.sort), (t) => artistOf(s, t));
+}
+
+function artistOf(s: CatalogState, t: Track): string | undefined {
+  return t.artist_id ? s.artists.get(t.artist_id)?.name : undefined;
+}
+
+/** Each playlist in group order, its songs as the playlist shows them, each song once. */
 export function groupQueue(s: CatalogState, groupId: string): string[] {
-  return [...new Set(groupPlaylists(s, groupId).flatMap((p) => playlistTracks(s, p.id).map((t) => t.id)))];
+  return [...new Set(groupPlaylists(s, groupId).flatMap((p) => playlistSongs(s, p.id).map((t) => t.id)))];
 }
 
 export function groupsOfPlaylist(s: CatalogState, playlistId: string): Group[] {
