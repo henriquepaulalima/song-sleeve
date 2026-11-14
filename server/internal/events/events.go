@@ -16,7 +16,9 @@ import (
 	"github.com/henriquepaulalima/song-sleeve/server/internal/db"
 )
 
-const channel = "account_events"
+// Channel is the PostgreSQL NOTIFY channel every hint goes through (the push
+// dispatcher listens to it too).
+const Channel = "account_events"
 
 // Entity types in the change feed.
 const (
@@ -76,7 +78,7 @@ func notify(ctx context.Context, q db.Querier, n Notification) error {
 	if err != nil {
 		return err
 	}
-	_, err = q.Exec(ctx, `SELECT pg_notify($1, $2)`, channel, string(raw))
+	_, err = q.Exec(ctx, `SELECT pg_notify($1, $2)`, Channel, string(raw))
 	return err
 }
 
@@ -125,7 +127,7 @@ func (h *Hub) listen(ctx context.Context) error {
 		return err
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, "LISTEN "+channel); err != nil {
+	if _, err := conn.Exec(ctx, "LISTEN "+Channel); err != nil {
 		return err
 	}
 	for {

@@ -51,6 +51,10 @@ type Config struct {
 
 	FFprobePath string
 
+	// FCMCredentialsFile is a Firebase service account key (JSON) for sending push
+	// hints to Android (§9.5). Empty: no pushes; apps catch up on open and resume.
+	FCMCredentialsFile string
+
 	SessionLifetime      time.Duration
 	HeartbeatInterval    time.Duration
 	StallTimeout         time.Duration
@@ -77,6 +81,7 @@ func Load() (*Config, error) {
 		DataKey:              env("DATA_KEY", ""),
 		CloudSyncAllowlist:   lowerList(env("CLOUD_SYNC_ALLOWLIST", "")),
 		TermsVersion:         env("TERMS_VERSION", "2026-10-draft"),
+		FCMCredentialsFile:   env("FCM_CREDENTIALS_FILE", ""),
 		S3Endpoint:           env("S3_ENDPOINT", "http://localhost:58333"),
 		S3PublicEndpoint:     env("S3_PUBLIC_ENDPOINT", ""),
 		S3Bucket:             env("S3_BUCKET", "song-sleeve"),

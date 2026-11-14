@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -239,6 +240,8 @@ func (h *Handlers) Logout(c *gin.Context) {
 		httpx.Fail(c, err)
 		return
 	}
+	// A logged-out device gets no more pushes for this account.
+	_, _ = h.d.Pool.Exec(c.Request.Context(), `DELETE FROM device_push_registrations WHERE session_id = $1`, s.ID)
 	if s.Transport == "cookie" {
 		clearSessionCookie(c, h.d)
 	}
@@ -438,6 +441,71 @@ func (h *Handlers) PutDevice(c *gin.Context) {
 	}
 	if tag.RowsAffected() == 0 {
 		httpx.Fail(c, apperr.New(apperr.NotFound, "Device not found"))
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+type pushRequest struct {
+	Provider string `json:"provider"`
+	Token    string `json:"token"`
+}
+
+// PutPushRegistration records this device's push token (FCM), bound to the
+// calling session (§5.1). Only a device registers its own token.
+func (h *Handlers) PutPushRegistration(c *gin.Context) {
+	s := httpx.CurrentSession(c)
+	id, err := httpx.ParamUUID(c, "deviceID")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if id != s.DeviceID {
+		httpx.Fail(c, apperr.New(apperr.NotFound, "Device not found"))
+		return
+	}
+	var req pushRequest
+	if err := httpx.Bind(c, &req); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if req.Provider == "" {
+		req.Provider = "fcm"
+	}
+	if req.Provider != "fcm" {
+		httpx.Fail(c, apperr.Field("provider", "unsupported"))
+		return
+	}
+	if req.Token == "" || len(req.Token) > 4096 || strings.ContainsAny(req.Token, " \t\r\n") {
+		httpx.Fail(c, apperr.Field("token", "invalid"))
+		return
+	}
+	if _, err := h.d.Pool.Exec(c.Request.Context(), `
+		INSERT INTO device_push_registrations (device_id, user_id, session_id, provider, token)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (device_id) DO UPDATE SET session_id = EXCLUDED.session_id, provider = EXCLUDED.provider,
+			token = EXCLUDED.token, updated_at = now()`,
+		id, s.UserID, s.ID, req.Provider, req.Token); err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// DeletePushRegistration stops pushes to this device (the app turned them off).
+func (h *Handlers) DeletePushRegistration(c *gin.Context) {
+	s := httpx.CurrentSession(c)
+	id, err := httpx.ParamUUID(c, "deviceID")
+	if err != nil {
+		httpx.Fail(c, err)
+		return
+	}
+	if id != s.DeviceID {
+		httpx.Fail(c, apperr.New(apperr.NotFound, "Device not found"))
+		return
+	}
+	if _, err := h.d.Pool.Exec(c.Request.Context(), `DELETE FROM device_push_registrations WHERE device_id = $1 AND user_id = $2`, id, s.UserID); err != nil {
+		httpx.Fail(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)

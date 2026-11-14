@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/henriquepaulalima/song-sleeve/server/internal/app"
+	"github.com/henriquepaulalima/song-sleeve/server/internal/push"
 	"github.com/henriquepaulalima/song-sleeve/server/internal/worker"
 )
 
@@ -34,6 +35,7 @@ func main() {
 		slog.Error("river start failed", "error", err)
 		os.Exit(1)
 	}
+	push.Start(ctx, d.Pool, d.Cfg.FCMCredentialsFile)
 	slog.Info("worker running")
 	<-ctx.Done()
 	shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)

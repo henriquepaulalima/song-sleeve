@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/henriquepaulalima/song-sleeve/server/internal/app"
+	"github.com/henriquepaulalima/song-sleeve/server/internal/push"
 	"github.com/henriquepaulalima/song-sleeve/server/internal/server"
 	"github.com/henriquepaulalima/song-sleeve/server/internal/worker"
 )
@@ -37,6 +38,9 @@ func main() {
 		d.River, err = worker.NewClient(d)
 		if err == nil {
 			err = d.River.Start(ctx)
+		}
+		if err == nil {
+			push.Start(ctx, d.Pool, d.Cfg.FCMCredentialsFile)
 		}
 	} else {
 		d.River, err = worker.NewInsertOnlyClient(d.Pool)

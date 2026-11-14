@@ -65,6 +65,8 @@ func New(d *app.Deps) *gin.Engine {
 	me.DELETE("/sessions/:id", acc.RevokeSession)
 	me.POST("/sessions/revoke-all", acc.RevokeAll)
 	me.PUT("/devices/:deviceID", acc.PutDevice)
+	me.PUT("/devices/:deviceID/push-registration", acc.PutPushRegistration)
+	me.DELETE("/devices/:deviceID/push-registration", acc.DeletePushRegistration)
 	me.POST("/account-deletion", del.Request)
 	api.POST("/auth/reauthenticate", accounts.Authenticate(d), acc.Reauthenticate)
 
