@@ -44,6 +44,10 @@ dependencies {
     // The native player (§9.5): ExoPlayer in a MediaSessionService.
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-session:$media3Version"
+    // Push hints and background catch-ups (§9.5).
+    implementation platform("com.google.firebase:firebase-bom:$firebaseBomVersion")
+    implementation "com.google.firebase:firebase-messaging"
+    implementation "androidx.work:work-runtime:$workVersion"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

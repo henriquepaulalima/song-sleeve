@@ -14,4 +14,6 @@ ext {
     androidxEspressoCoreVersion = '3.7.0'
     cordovaAndroidVersion = '14.0.1'
     media3Version = '1.8.0'
+    firebaseBomVersion = '35.1.0'
+    workVersion = '2.11.2'
 }

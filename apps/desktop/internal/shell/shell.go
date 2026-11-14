@@ -92,6 +92,8 @@ type state struct {
 
 type Shell struct {
 	cfg    Config
+	// pushToken is the platform's push token (Android), "" without one.
+	pushToken string
 	client *api.Client
 	// cleanup asks about account deletions with the cleanup credential alone,
 	// never with a session token, whichever account it's about.
@@ -340,6 +342,12 @@ func (s *Shell) startAccount(me api.Me) error {
 	s.acct = a
 	s.mu.Unlock()
 	a.dev.Start(ctx)
+	s.mu.Lock()
+	hasPush := s.pushToken != ""
+	s.mu.Unlock()
+	if hasPush {
+		go s.registerPush(a)
+	}
 	a.done.Add(3)
 	go s.reconciler(ctx, a)
 	go s.listen(ctx, a)

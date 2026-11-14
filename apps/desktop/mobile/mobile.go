@@ -118,6 +118,18 @@ func Start(c *Config, p Platform, key string) (*Core, error) {
 	return core, nil
 }
 
+// SetPushToken gives the core the device's FCM token ("" turns pushes off); it
+// is registered for the signed-in account and after every sign-in.
+func (c *Core) SetPushToken(token string) { c.sh.SetPushToken(token) }
+
+// Reconcile runs one catch-up and waits for it, at most timeoutMs: the work a
+// push or a scheduled background job asks for, with or without the UI (§7.10).
+func (c *Core) Reconcile(timeoutMs int64) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMs)*time.Millisecond)
+	defer cancel()
+	return c.sh.ReconcileNow(ctx)
+}
+
 // Port is the loopback port the page calls (http://127.0.0.1:Port).
 func (c *Core) Port() int { return c.ln.Addr().(*net.TCPAddr).Port }
 
