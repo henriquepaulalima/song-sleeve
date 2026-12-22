@@ -147,6 +147,7 @@ func (f *fakePlatform) FileCanonical(name string) string { return name }
 func (f *fakePlatform) FolderLabel() string              { return "/storage/emulated/0/Song Sleeve" }
 func (f *fakePlatform) Metered() bool                    { return false }
 func (f *fakePlatform) FreeBytes() int64                 { return 64 << 30 }
+func (f *fakePlatform) ReleaseImports()                  {}
 
 func (f *fakePlatform) VaultGet(k string) (string, error) {
 	f.mu.Lock()

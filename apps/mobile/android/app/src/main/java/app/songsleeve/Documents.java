@@ -263,6 +263,21 @@ final class Documents {
 
     // Imports ------------------------------------------------------------------
 
+    /**
+     * Gives back the read grants of imported songs (the last account left this
+     * phone; nothing needs them). The Song Sleeve folder's grant stays.
+     */
+    void releaseImports() {
+        Uri folder = tree();
+        for (UriPermission p : cr.getPersistedUriPermissions()) {
+            if (p.getUri().equals(folder)) continue;
+            try {
+                cr.releasePersistableUriPermission(p.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException ignored) {
+            }
+        }
+    }
+
     /** Keeps read access to picked songs across restarts (R-LOCAL-1). */
     void keep(Uri u) {
         try {

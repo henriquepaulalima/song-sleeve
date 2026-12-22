@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,5 +123,47 @@ func TestCleanupCallsCarryNoSessionToken(t *testing.T) {
 		if strings.Contains(a, "session-token") {
 			t.Fatalf("a cleanup call carried a session token: %q", a)
 		}
+	}
+}
+
+// A finished purge gives back the imports' access grants (Android) only when it
+// took the last account on this device (§9.5).
+func TestPurgeReleasesImportsOnlyForTheLastAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		others map[string]string
+		want   int
+	}{
+		{"another account stays", map[string]string{"01a00000-0000-7000-8000-000000000004": "stays@example.com"}, 0},
+		{"the last account", nil, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			const id, email = "01a00000-0000-7000-8000-000000000003", "gone@example.com"
+			var released atomic.Int32
+			sh, err := New(Config{APIBase: "http://127.0.0.1:1/api", Version: "0.1.0", DataDir: filepath.Join(root, "data"),
+				SleeveRoot: filepath.Join(root, "Song Sleeve"), FileCredentials: true, ReleaseImports: func() { released.Add(1) }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer sh.Shutdown()
+			sh.mu.Lock()
+			sh.st.Known = map[string]string{id: email}
+			for k, v := range tc.others {
+				sh.st.Known[k] = v
+			}
+			sh.st.Purges = map[string]string{id: email}
+			sh.mu.Unlock()
+			sh.finishPurges(t.Context())
+			sh.mu.Lock()
+			_, pending := sh.st.Purges[id]
+			sh.mu.Unlock()
+			if pending {
+				t.Fatal("the purge didn't finish")
+			}
+			if got := int(released.Load()); got != tc.want {
+				t.Fatalf("ReleaseImports called %d times, want %d", got, tc.want)
+			}
+		})
 	}
 }

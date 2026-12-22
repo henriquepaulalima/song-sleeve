@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -636,6 +637,37 @@ func TestAccountDeletionPurgesDevices(t *testing.T) {
 		t.Fatal("b still lists the deleted account or its purge")
 	}
 	if _, err := os.Stat(filepath.Join(b.root, "Music", "Only On B.wav")); err != nil {
+		t.Fatal("the purge touched a source file:", err)
+	}
+}
+
+// Log out and remove gives back the imports' access grants (Android) only when
+// it takes the last account on this device; a plain Log out never does (§9.5).
+func TestLogoutReleasesImportsOnlyForTheLastAccount(t *testing.T) {
+	var released atomic.Int32
+	a := newAppWith(t, t.TempDir(), baseURL, func(c *Config) { c.ReleaseImports = func() { released.Add(1) } })
+	first := fmt.Sprintf("grants-a-%s@example.com", uuid.NewString()[:8])
+	second := fmt.Sprintf("grants-b-%s@example.com", uuid.NewString()[:8])
+	a.signIn(first)
+	a.importSongs("Granted Song")
+	check := func(when string, want int32) {
+		t.Helper()
+		if got := released.Load(); got != want {
+			t.Fatalf("%s: ReleaseImports called %d times, want %d", when, got, want)
+		}
+	}
+
+	a.must("POST", "/local/logout", map[string]any{"remove": false}, nil)
+	check("after a plain Log out", 0)
+
+	a.signIn(second)
+	a.must("POST", "/local/logout", map[string]any{"remove": true}, nil)
+	check("after removing one of two accounts", 0)
+
+	a.signIn(first)
+	a.must("POST", "/local/logout", map[string]any{"remove": true}, nil)
+	check("after removing the last account", 1)
+	if _, err := os.Stat(filepath.Join(a.root, "Music", "Granted Song.wav")); err != nil {
 		t.Fatal("the purge touched a source file:", err)
 	}
 }

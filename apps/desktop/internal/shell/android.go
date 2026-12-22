@@ -122,3 +122,18 @@ func (s *Shell) NetworkChanged() {
 		a.reconcileSoon()
 	}
 }
+
+// releaseImportsIfLast gives back the access grants to imported songs once the
+// last account left this device: no local song needs them any more. With
+// another account still here they stay, since it may use the same files.
+func (s *Shell) releaseImportsIfLast() {
+	if s.cfg.ReleaseImports == nil {
+		return
+	}
+	s.mu.Lock()
+	last := len(s.st.Known) == 0
+	s.mu.Unlock()
+	if last {
+		s.cfg.ReleaseImports()
+	}
+}

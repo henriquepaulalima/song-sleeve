@@ -49,6 +49,9 @@ type Platform interface {
 	// the free space of the storage the folder is on. Android's download rules (D-30).
 	Metered() bool
 	FreeBytes() int64
+	// ReleaseImports gives back the read grants of imported songs (the last
+	// account left this device); the Song Sleeve folder's grant stays.
+	ReleaseImports()
 
 	// Credentials, encrypted with an Android Keystore key (§7.12). VaultGet returns
 	// "" for a missing key.
@@ -97,10 +100,11 @@ func Start(c *Config, p Platform, key string) (*Core, error) {
 	sh, err := shell.New(shell.Config{
 		APIBase: c.APIBase, Version: c.Version, DataDir: c.DataDir, SleeveRoot: SleeveRoot,
 		DeviceLabel: c.DeviceLabel, Platform: "android",
-		Vault:       vault{p: p},
-		FolderLabel: p.FolderLabel,
-		Metered:     p.Metered,
-		FreeBytes:   p.FreeBytes,
+		Vault:          vault{p: p},
+		FolderLabel:    p.FolderLabel,
+		Metered:        p.Metered,
+		FreeBytes:      p.FreeBytes,
+		ReleaseImports: p.ReleaseImports,
 		Hooks: shell.Hooks{
 			Emit: func(name string, data any) {
 				b, _ := json.Marshal(data)

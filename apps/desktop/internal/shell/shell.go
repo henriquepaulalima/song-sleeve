@@ -74,6 +74,10 @@ type Config struct {
 	// data, and pause below 1 GB of free storage.
 	Metered   func() bool
 	FreeBytes func() int64
+	// ReleaseImports, when set, gives back the platform's access grants to
+	// imported songs (Android's persisted document grants) once no account is
+	// left on this device; the Song Sleeve folder's own grant stays.
+	ReleaseImports func()
 	// SyncDelay: see device.Config. Development builds only.
 	SyncDelay time.Duration
 	// Crash reporting (internal/crash): the page reports through the shell when a
@@ -395,6 +399,7 @@ func (s *Shell) stopAccount(remove bool) error {
 		s.mu.Lock()
 		delete(s.st.Known, a.id)
 		s.mu.Unlock()
+		s.releaseImportsIfLast()
 	} else {
 		a.dev.Stop()
 		a.db.Close()

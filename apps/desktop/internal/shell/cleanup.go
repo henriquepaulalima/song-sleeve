@@ -112,6 +112,7 @@ func (s *Shell) finishPurges(ctx context.Context) {
 		}
 		_ = s.saveState()
 		s.mu.Unlock()
+		s.releaseImportsIfLast()
 		s.emit("account", nil)
 	}
 }

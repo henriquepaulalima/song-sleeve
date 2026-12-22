@@ -78,7 +78,7 @@ public class TransferService extends Service {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setSmallIcon(R.drawable.ic_stat_song_sleeve)
                 .setContentTitle(getResources().getQuantityString(R.plurals.transfers_title, active, active))
                 .setProgress(0, 0, true)
                 .setOngoing(true)

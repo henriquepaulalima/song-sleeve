@@ -8,6 +8,7 @@ import androidx.annotation.OptIn;
 import androidx.media3.common.ForwardingSimpleBasePlayer;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 
@@ -29,6 +30,10 @@ public class PlaybackService extends MediaSessionService {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         session = new MediaSession.Builder(this, new SystemCommands(Playback.get(this))).setSessionActivity(tap).build();
+        // The app's own icon in the status bar instead of Media3's default.
+        DefaultMediaNotificationProvider notifications = new DefaultMediaNotificationProvider.Builder(this).build();
+        notifications.setSmallIcon(R.drawable.ic_stat_song_sleeve);
+        setMediaNotificationProvider(notifications);
     }
 
     @Override

@@ -170,6 +170,11 @@ final class CoreHost {
         }
 
         @Override
+        public void releaseImports() {
+            docs.releaseImports();
+        }
+
+        @Override
         public boolean metered() {
             ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
             return cm.isActiveNetworkMetered();
